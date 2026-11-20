@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b1020">
+    <meta name="description" content="Dosyaları sunucuya yüklemeden, doğrudan cihazdan cihaza paylaş.">
+    <title>P2P Share</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+</head>
+<body>
+    <div class="container">
+        <header class="topbar">
+            <a class="brand" href="./">
+                <span class="brand-mark"><i class="fas fa-share-nodes"></i></span>
+                <span class="brand-text">P2P Share</span>
+            </a>
+            <button id="langBtn" class="chip-btn" type="button" aria-label="Language">
+                <i class="fas fa-globe"></i> <span id="langLabel">EN</span>
+            </button>
+        </header>
+
+        <!-- Home: pick files and create a room -->
+        <main id="homeView" class="hidden">
+            <section class="hero">
+                <h1 data-i18n="title"></h1>
+                <p class="subtitle" data-i18n="subtitle"></p>
+            </section>
+
+            <section class="card">
+                <div id="dropzone" class="dropzone" tabindex="0" role="button">
+                    <div class="dz-icon"><i class="fas fa-cloud-arrow-up"></i></div>
+                    <h2 data-i18n="dropTitle"></h2>
+                    <p data-i18n="dropHint"></p>
+                    <span class="btn btn-primary"><i class="fas fa-folder-open"></i> <span data-i18n="chooseFiles"></span></span>
+                    <input type="file" id="fileInput" multiple hidden>
+                </div>
+
+                <div id="pendingBox" class="hidden">
+                    <div class="list-head">
+                        <span id="pendingSummary" class="muted"></span>
+                        <button id="clearBtn" class="link-btn" type="button"><i class="fas fa-trash"></i> <span data-i18n="clearAll"></span></button>
+                    </div>
+                    <div id="pendingList" class="file-list"></div>
+
+                    <label id="relayOption" class="option hidden">
+                        <input type="checkbox" id="relayCheckbox" checked>
+                        <span class="option-box"><i class="fas fa-check"></i></span>
+                        <span class="option-text">
+                            <strong><i class="fas fa-cloud"></i> <span data-i18n="relayOption"></span></strong>
+                            <small id="relayOptionHint"></small>
+                        </span>
+                    </label>
+
+                    <button id="shareBtn" class="btn btn-success btn-block" type="button">
+                        <i class="fas fa-link"></i> <span data-i18n="share"></span>
+                    </button>
+                </div>
+            </section>
+
+            <section class="features">
+                <div class="feature"><i class="fas fa-bolt"></i><span data-i18n="feat1"></span></div>
+                <div class="feature"><i class="fas fa-people-group"></i><span data-i18n="feat2"></span></div>
+                <div class="feature"><i class="fas fa-shield-halved"></i><span data-i18n="feat3"></span></div>
+            </section>
+        </main>
+
+        <!-- Room: shared by both the sender and every receiver -->
+        <main id="roomView" class="hidden">
+            <section class="card status-card">
+                <div class="status-row">
+                    <span id="statusDot" class="dot"></span>
+                    <span id="statusText" class="status-text"></span>
+                </div>
+                <div class="status-badges">
+                    <span id="roleBadge" class="badge"></span>
+                    <span id="speedBadge" class="badge hidden"><i id="speedIcon" class="fas fa-arrow-down"></i> <span id="speedText"></span></span>
+                    <span class="badge" id="peerBadge"><i class="fas fa-users"></i> <span id="peerCount">1</span></span>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-title"><i class="fas fa-link"></i> <span data-i18n="shareLink"></span></div>
+                <div class="link-row">
+                    <input type="text" id="shareUrl" readonly>
+                    <button id="copyBtn" class="btn btn-secondary" type="button"><i class="fas fa-copy"></i> <span data-i18n="copy"></span></button>
+                    <button id="qrBtn" class="btn btn-ghost" type="button" aria-label="QR"><i class="fas fa-qrcode"></i></button>
+                    <button id="nativeShareBtn" class="btn btn-ghost hidden" type="button" aria-label="Share"><i class="fas fa-share-from-square"></i></button>
+                </div>
+                <div id="qrBox" class="qr-box hidden"></div>
+                <p class="muted small" data-i18n="keepOpen"></p>
+                <div id="relayLine" class="relay-line hidden">
+                    <i class="fas fa-cloud"></i>
+                    <span id="relayText"></span>
+                    <div class="mini-bar hidden" id="relayBar"><div id="relayFill"></div></div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="list-head">
+                    <div class="card-title"><i class="fas fa-folder-open"></i> <span data-i18n="files"></span></div>
+                    <button id="downloadAllBtn" class="btn btn-primary btn-sm hidden" type="button"><i class="fas fa-download"></i> <span data-i18n="downloadAll"></span></button>
+                </div>
+
+                <div id="overall" class="overall hidden">
+                    <div class="overall-text">
+                        <span id="overallText"></span>
+                        <span id="overallPct" class="muted"></span>
+                    </div>
+                    <div class="bar"><div id="overallFill" class="fill"></div></div>
+                </div>
+
+                <div id="roomFiles" class="file-list"></div>
+                <div id="filesEmpty" class="empty muted"><i class="fas fa-circle-notch fa-spin"></i> <span data-i18n="waitingManifest"></span></div>
+            </section>
+
+            <div class="room-actions">
+                <button id="newShareBtn" class="btn btn-ghost" type="button"><i class="fas fa-plus"></i> <span data-i18n="newShare"></span></button>
+                <button id="stopBtn" class="btn btn-danger hidden" type="button"><i class="fas fa-stop"></i> <span data-i18n="stopShare"></span></button>
+            </div>
+        </main>
+
+        <footer>
+            <p><i class="fas fa-lock"></i> <span data-i18n="footer"></span></p>
+        </footer>
+    </div>
+
+    <dialog id="lightbox" class="lightbox">
+        <button class="lightbox-close" type="button" aria-label="Close"><i class="fas fa-xmark"></i></button>
+        <img id="lightboxImg" alt="">
+        <div id="lightboxName" class="lightbox-name"></div>
+    </dialog>
+
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+
+    <script src="vendor/peerjs.min.js"></script>
+    <script src="vendor/qrcode.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

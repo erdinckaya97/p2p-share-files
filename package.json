@@ -1,0 +1,12 @@
+{
+  "name": "p2p-share-files",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler pages dev",
+    "deploy": "wrangler pages deploy",
+    "relay:create": "wrangler r2 bucket create p2p-share-relay && wrangler r2 bucket lifecycle add p2p-share-relay cleanup --expire-days 1 --force"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

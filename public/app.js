@@ -1,0 +1,1653 @@
+'use strict';
+
+/*
+ * Room model
+ * ----------
+ * A share link points to a room: /?r=<roomId>#<key>
+ *  - Whoever currently owns the PeerJS id `p2ps-<roomId>` is the room's source and
+ *    serves files to everyone else over WebRTC.
+ *  - Every device that has received all files can take that id over when the
+ *    source disappears, so the room stays alive as long as one such tab is open.
+ *  - Optionally the files are also uploaded, AES-GCM encrypted with <key>, to a
+ *    temporary Cloudflare R2 backup (functions/api/relay). Receivers fall back to
+ *    it when nobody is online. The key never leaves the URL fragment.
+ */
+
+const CONFIG = {
+    // Add host/port/path/secure here to use your own PeerServer instead of 0.peerjs.com.
+    peer: { debug: 1 },
+    peerPrefix: 'p2ps-',
+    iceServers: [
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+    ],
+    frameSize: 64 * 1024,
+    readSize: 1024 * 1024,
+    highWater: 4 * 1024 * 1024,
+    connectTimeout: 15000,
+    // A closed tab often leaves the WebRTC channel looking open for minutes, so peers
+    // exchange pings and drop each other after `peerTimeout` of silence.
+    pingInterval: 2000,
+    peerTimeout: 10000,
+    touchInterval: 4 * 60 * 1000,
+    relayConcurrency: 3,
+    relayStallMs: 2 * 60 * 1000,
+};
+
+const FRAME_HEADER = 12; // uint32 file index + float64 byte offset
+const ROOM_RE = /^[a-z0-9]{8,32}$/;
+const ROOM_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const FATAL_PEER_ERRORS = new Set([
+    'network', 'server-error', 'socket-error', 'socket-closed', 'browser-incompatible', 'ssl-unavailable',
+]);
+
+/* ------------------------------------------------------------------ i18n */
+
+const I18N = {
+    tr: {
+        title: 'Dosyaları anında paylaş',
+        subtitle: 'Sunucuya yüklemeden, doğrudan cihazdan cihaza. Bağlantıyı gönder, gerisini tarayıcı halletsin.',
+        dropTitle: 'Dosyaları buraya sürükle',
+        dropHint: 'ya da seçmek için tıkla — her tür dosya, istediğin kadar',
+        chooseFiles: 'Dosya seç',
+        clearAll: 'Temizle',
+        nFiles: ({ n }) => `${n} dosya`,
+        relayOption: 'Bulut yedeği',
+        relayOptionHint: ({ ttl, max }) =>
+            `Herkes çıksa bile dosyalar uçtan uca şifreli olarak ${ttl} süreyle erişilebilir kalır (en fazla ${max}).`,
+        relayTooBig: ({ max }) => `Toplam boyut bulut yedeği sınırını (${max}) aşıyor; yalnızca P2P kullanılacak.`,
+        share: 'Paylaşım bağlantısı oluştur',
+        feat1: 'Doğrudan WebRTC aktarımı, boyut sınırı yok',
+        feat2: 'Bir cihaz açık olduğu sürece paylaşım yaşar',
+        feat3: 'Uçtan uca şifreli, sunucu dosyalarını göremez',
+        shareLink: 'Paylaşım bağlantısı',
+        copy: 'Kopyala',
+        copied: 'Bağlantı kopyalandı',
+        copyFailed: 'Kopyalanamadı, bağlantıyı elle seç',
+        keepOpen: 'Bu sekme açık kaldıkça dosyalar paylaşılır. Dosyaların tamamını alan her cihaz da otomatik olarak kaynak olur.',
+        files: 'Dosyalar',
+        downloadAll: 'Tümünü indir',
+        download: 'İndir',
+        waitingManifest: 'Dosya listesi bekleniyor…',
+        newShare: 'Yeni paylaşım',
+        stopShare: 'Paylaşımı durdur',
+        footer: 'WebRTC ile cihazdan cihaza · Bulut yedeği uçtan uca şifreli',
+        ready: 'Hazır',
+        waiting: 'Sırada',
+        roleHost: 'Kaynak',
+        roleClient: 'Alıcı',
+        roleSeed: 'Yedek kaynak',
+        starting: 'Hazırlanıyor…',
+        hosting: 'Paylaşılıyor · alıcı bekleniyor',
+        hostingActive: ({ n }) => `Paylaşılıyor · ${n} cihaz bağlı`,
+        connecting: 'Paylaşana bağlanılıyor…',
+        reconnecting: 'Yeniden bağlanılıyor…',
+        connected: 'Bağlandı',
+        downloading: 'Dosyalar alınıyor…',
+        seeding: 'Tüm dosyalar alındı · bu cihaz da paylaşıma katkı veriyor',
+        sourceOffline: 'Paylaşan çevrimdışı · tekrar deneniyor…',
+        searching: 'Paylaşım aranıyor…',
+        notFound: 'Şu an çevrimiçi kaynak yok ve bulut yedeği bulunamadı · bekleniyor…',
+        serverDown: 'Eşleştirme sunucusuna ulaşılamıyor · tekrar deneniyor…',
+        serverReconnecting: 'Sunucu bağlantısı koptu · mevcut aktarımlar sürüyor',
+        takingOver: 'Paylaşım bu cihaza devralınıyor…',
+        relayDownloading: 'Kaynak çevrimdışı · bulut yedeğinden indiriliyor…',
+        relayWaiting: 'Bulut yedeği henüz tamamlanmadı · bekleniyor…',
+        relayUploading: ({ p }) => `Bulut yedeği yükleniyor · %${p}`,
+        relayUploadFailed: 'Bulut yedeği yüklenemedi · yalnızca P2P',
+        relayPartial: ({ p }) => `Bulut yedeği eksik (%${p})`,
+        relayReady: ({ time }) => `Bulut yedeği hazır · son cihaz çıktıktan sonra ${time} saklanır`,
+        relayExpired: 'Bulut yedeğinin süresi doldu',
+        relayOff: 'Bulut yedeği kapalı · yalnızca P2P',
+        minShort: 'dk',
+        hourShort: 'sa',
+        allReceived: 'Tüm dosyalar alındı',
+        badKey: 'Bağlantıdaki anahtar geçersiz; bulut yedeği açılamadı',
+        relayFailed: 'Bulut yedeğinden indirme başarısız',
+        noFiles: 'Lütfen en az bir dosya seç',
+        foldersSkipped: 'Klasörler desteklenmiyor, önce zip yap',
+        leaveConfirm: 'Bu cihaz şu an kaynak. Ayrılırsan diğerleri dosyaları alamayabilir. Devam edilsin mi?',
+        stopConfirm: 'Paylaşım durdurulsun ve bulut yedeği silinsin mi?',
+        noWebrtc: 'Tarayıcın WebRTC desteklemiyor',
+        shareTitle: 'Dosya paylaşımı',
+    },
+    en: {
+        title: 'Share files instantly',
+        subtitle: 'Device to device, without uploading to a server. Send the link and let the browser do the rest.',
+        dropTitle: 'Drop files here',
+        dropHint: 'or click to browse — any type, as many as you like',
+        chooseFiles: 'Choose files',
+        clearAll: 'Clear',
+        nFiles: ({ n }) => `${n} file${n === 1 ? '' : 's'}`,
+        relayOption: 'Cloud backup',
+        relayOptionHint: ({ ttl, max }) =>
+            `Even if everyone leaves, files stay available end-to-end encrypted for ${ttl} (max ${max}).`,
+        relayTooBig: ({ max }) => `Total size exceeds the cloud backup limit (${max}); P2P only.`,
+        share: 'Create share link',
+        feat1: 'Direct WebRTC transfer, no size limit',
+        feat2: 'The share lives as long as one device is online',
+        feat3: 'End-to-end encrypted, the server cannot read files',
+        shareLink: 'Share link',
+        copy: 'Copy',
+        copied: 'Link copied',
+        copyFailed: 'Could not copy, select the link manually',
+        keepOpen: 'Files are shared while this tab stays open. Every device that receives all files automatically becomes a source too.',
+        files: 'Files',
+        downloadAll: 'Download all',
+        download: 'Download',
+        waitingManifest: 'Waiting for the file list…',
+        newShare: 'New share',
+        stopShare: 'Stop sharing',
+        footer: 'Device to device over WebRTC · Cloud backup is end-to-end encrypted',
+        ready: 'Ready',
+        waiting: 'Queued',
+        roleHost: 'Source',
+        roleClient: 'Receiver',
+        roleSeed: 'Backup source',
+        starting: 'Preparing…',
+        hosting: 'Sharing · waiting for receivers',
+        hostingActive: ({ n }) => `Sharing · ${n} device${n === 1 ? '' : 's'} connected`,
+        connecting: 'Connecting to the sender…',
+        reconnecting: 'Reconnecting…',
+        connected: 'Connected',
+        downloading: 'Receiving files…',
+        seeding: 'All files received · this device is now helping to share',
+        sourceOffline: 'Sender is offline · retrying…',
+        searching: 'Looking for the share…',
+        notFound: 'No source is online and no cloud backup was found · waiting…',
+        serverDown: 'Cannot reach the signaling server · retrying…',
+        serverReconnecting: 'Lost the signaling server · running transfers continue',
+        takingOver: 'Taking over the share on this device…',
+        relayDownloading: 'Source offline · downloading from the cloud backup…',
+        relayWaiting: 'Cloud backup is not complete yet · waiting…',
+        relayUploading: ({ p }) => `Uploading cloud backup · ${p}%`,
+        relayUploadFailed: 'Cloud backup failed · P2P only',
+        relayPartial: ({ p }) => `Cloud backup incomplete (${p}%)`,
+        relayReady: ({ time }) => `Cloud backup ready · kept for ${time} after the last device leaves`,
+        relayExpired: 'Cloud backup expired',
+        relayOff: 'Cloud backup off · P2P only',
+        minShort: 'min',
+        hourShort: 'h',
+        allReceived: 'All files received',
+        badKey: 'The key in the link is invalid; cloud backup unavailable',
+        relayFailed: 'Download from the cloud backup failed',
+        noFiles: 'Please select at least one file',
+        foldersSkipped: 'Folders are not supported, zip them first',
+        leaveConfirm: 'This device is the current source. Others may not get the files if you leave. Continue?',
+        stopConfirm: 'Stop sharing and delete the cloud backup?',
+        noWebrtc: 'Your browser does not support WebRTC',
+        shareTitle: 'File share',
+    },
+};
+
+let lang = (() => {
+    try {
+        const saved = localStorage.getItem('p2ps:lang');
+        if (saved === 'tr' || saved === 'en') return saved;
+    } catch { /* storage disabled */ }
+    return (navigator.language || '').toLowerCase().startsWith('tr') ? 'tr' : 'en';
+})();
+
+function t(key, vars = {}) {
+    const value = I18N[lang][key] ?? I18N.en[key] ?? key;
+    return typeof value === 'function' ? value(vars) : value;
+}
+
+/* ------------------------------------------------------------------ state */
+
+const S = {
+    pending: [],
+    room: null, // { id, keyStr, key }
+    originLocal: false,
+    ownerToken: null,
+    files: [],
+    role: null, // 'host' | 'client' | null
+    status: { key: 'starting', tone: 'busy', vars: {} },
+    hostPeer: null,
+    clientPeer: null,
+    hostConn: null,
+    hostSeen: 0,
+    clients: new Map(),
+    active: -1,
+    mode: 'p2p', // 'p2p' | 'relay'
+    relayAbort: null,
+    relayBusy: false,
+    retries: 0,
+    retryTimer: null,
+    connecting: false,
+    claiming: false,
+    peersOnline: 1,
+    leaving: false,
+    finished: false,
+    touchTimer: null,
+    renderQueued: false,
+    iceServers: null,
+    relay: { config: null, upload: null, remote: null },
+    stats: { bytes: 0, lastBytes: 0, lastAt: 0, speed: 0 },
+};
+
+const el = {};
+
+/* ------------------------------------------------------------------ utils */
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const abortError = () => new DOMException('Aborted', 'AbortError');
+
+function h(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+        if (value == null || value === false) continue;
+        if (key === 'class') node.className = value;
+        else if (key === 'text') node.textContent = value;
+        else node.setAttribute(key, value === true ? '' : value);
+    }
+    for (const child of children.flat()) {
+        if (child != null) node.append(child);
+    }
+    return node;
+}
+
+const icon = (cls) => h('i', { class: cls });
+
+function randomString(length) {
+    const limit = 256 - (256 % ROOM_ALPHABET.length);
+    let out = '';
+    while (out.length < length) {
+        for (const b of crypto.getRandomValues(new Uint8Array(length * 2))) {
+            if (b < limit && out.length < length) out += ROOM_ALPHABET[b % ROOM_ALPHABET.length];
+        }
+    }
+    return out;
+}
+
+const b64url = {
+    encode(bytes) {
+        let s = '';
+        for (const b of bytes) s += String.fromCharCode(b);
+        return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    },
+    decode(str) {
+        let s = str.replace(/-/g, '+').replace(/_/g, '/');
+        while (s.length % 4) s += '=';
+        return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+    },
+};
+
+function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+    const v = bytes / 1024 ** i;
+    return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+
+function formatDuration(ms) {
+    const minutes = Math.max(1, Math.ceil(ms / 60000));
+    if (minutes < 60) return `${minutes} ${t('minShort')}`;
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return rest ? `${hours} ${t('hourShort')} ${rest} ${t('minShort')}` : `${hours} ${t('hourShort')}`;
+}
+
+function toast(message, type = 'success') {
+    const node = h('div', { class: `toast ${type}`, text: message });
+    el.toasts.append(node);
+    setTimeout(() => {
+        node.classList.add('out');
+        setTimeout(() => node.remove(), 300);
+    }, 3200);
+}
+
+const ICONS = [
+    [/^(jpe?g|png|gif|svg|webp|bmp|ico|heic|avif)$/, 'fas fa-image'],
+    [/^(mp4|avi|mov|wmv|flv|mkv|webm)$/, 'fas fa-file-video'],
+    [/^(mp3|wav|ogg|flac|m4a|aac)$/, 'fas fa-file-audio'],
+    [/^(zip|rar|7z|tar|gz|bz2|xz)$/, 'fas fa-file-zipper'],
+    [/^pdf$/, 'fas fa-file-pdf'],
+    [/^docx?$/, 'fas fa-file-word'],
+    [/^(xlsx?|csv)$/, 'fas fa-file-excel'],
+    [/^pptx?$/, 'fas fa-file-powerpoint'],
+    [/^(txt|md|markdown|rtf)$/, 'fas fa-file-lines'],
+    [/^(jsx?|tsx?|mjs)$/, 'fab fa-js'],
+    [/^html?$/, 'fab fa-html5'],
+    [/^(css|scss|sass|less)$/, 'fab fa-css3-alt'],
+    [/^py$/, 'fab fa-python'],
+    [/^java$/, 'fab fa-java'],
+    [/^php$/, 'fab fa-php'],
+    [/^rs$/, 'fab fa-rust'],
+    [/^swift$/, 'fab fa-swift'],
+    [/^(c|cpp|h|hpp|go|rb|kt|kts|cs|sh|json|xml|ya?ml|toml)$/, 'fas fa-file-code'],
+    [/^sql$/, 'fas fa-database'],
+    [/^(exe|app|dmg|msi|deb)$/, 'fas fa-gear'],
+    [/^(apk|ipa)$/, 'fas fa-mobile-screen'],
+    [/^(ttf|otf|woff2?)$/, 'fas fa-font'],
+];
+
+function iconClass(file) {
+    if (file.type.startsWith('image/')) return 'fas fa-image';
+    const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
+    const match = ICONS.find(([re]) => re.test(ext));
+    return match ? match[1] : 'fas fa-file';
+}
+
+const isPreviewable = (file) => file.type.startsWith('image/') && file.size < 50 * 1024 * 1024;
+const fileMeta = (f) => ({ name: f.name, size: f.size, type: f.type, lastModified: f.lastModified });
+const allDone = () => S.files.length > 0 && S.files.every((f) => f.blob);
+const totalSize = (files) => files.reduce((sum, f) => sum + f.size, 0);
+const ownerKey = (roomId) => `p2ps:owner:${roomId}`;
+const shareUrl = () => `${location.origin}${location.pathname}?r=${S.room.id}#${S.room.keyStr}`;
+
+function storage(action, key, value) {
+    try {
+        if (action === 'get') return localStorage.getItem(key);
+        if (action === 'set') localStorage.setItem(key, value);
+        if (action === 'remove') localStorage.removeItem(key);
+    } catch { /* storage disabled */ }
+    return null;
+}
+
+/* ------------------------------------------------------------------ crypto */
+
+const Crypto = {
+    importKey: (raw) => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']),
+    aad: (roomId, part) => new TextEncoder().encode(`${roomId}:${part}`),
+    async encrypt(key, data, aad) {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, data));
+        const out = new Uint8Array(iv.length + ct.length);
+        out.set(iv);
+        out.set(ct, iv.length);
+        return out;
+    },
+    decrypt(key, data, aad) {
+        const bytes = new Uint8Array(data);
+        return crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv: bytes.subarray(0, 12), additionalData: aad },
+            key,
+            bytes.subarray(12),
+        );
+    },
+};
+
+/* ------------------------------------------------------------------ relay api */
+
+const Relay = {
+    base: '/api/relay',
+
+    async config() {
+        try {
+            const res = await fetch(`${this.base}/config`, { cache: 'no-store' });
+            if (!res.ok) return null;
+            const data = await res.json();
+            return data.enabled ? data : null;
+        } catch {
+            return null;
+        }
+    },
+
+    async create(roomId, token, bytes, chunks, body) {
+        const res = await fetch(`${this.base}/${roomId}`, {
+            method: 'POST',
+            headers: { 'x-owner-token': token, 'x-total-bytes': String(bytes), 'x-total-chunks': String(chunks) },
+            body,
+        });
+        if (!res.ok) throw new Error(`relay create failed: ${res.status}`);
+        return res.json();
+    },
+
+    async put(roomId, n, token, body) {
+        let lastError;
+        for (let attempt = 0; attempt < 5; attempt++) {
+            if (attempt) await sleep(1000 * 2 ** (attempt - 1));
+            let res;
+            try {
+                res = await fetch(`${this.base}/${roomId}/${n}`, { method: 'PUT', headers: { 'x-owner-token': token }, body });
+            } catch (e) {
+                lastError = e;
+                continue;
+            }
+            if (res.ok) return;
+            lastError = new Error(`relay put failed: ${res.status}`);
+            if (res.status < 500 && res.status !== 429) break;
+        }
+        throw lastError;
+    },
+
+    async info(roomId) {
+        try {
+            const res = await fetch(`${this.base}/${roomId}`, { cache: 'no-store' });
+            if (!res.ok) return null;
+            return {
+                body: await res.arrayBuffer(),
+                expiresAt: Number(res.headers.get('x-expires-at')) || 0,
+                total: Number(res.headers.get('x-total-chunks')) || 0,
+                uploaded: Number(res.headers.get('x-uploaded-chunks')) || 0,
+            };
+        } catch {
+            return null;
+        }
+    },
+
+    async chunk(roomId, n, signal) {
+        const res = await fetch(`${this.base}/${roomId}/${n}`, { cache: 'no-store', signal });
+        if (res.status === 404) return null;
+        if (!res.ok) throw new Error(`relay get failed: ${res.status}`);
+        return res.arrayBuffer();
+    },
+
+    async touch(roomId) {
+        try {
+            const res = await fetch(`${this.base}/${roomId}/touch`, { method: 'POST' });
+            return res.ok ? res.json() : null;
+        } catch {
+            return null;
+        }
+    },
+
+    async remove(roomId, token) {
+        try {
+            await fetch(`${this.base}/${roomId}`, { method: 'DELETE', headers: { 'x-owner-token': token } });
+        } catch { /* best effort */ }
+    },
+};
+
+async function decryptManifest(info) {
+    const plain = await Crypto.decrypt(S.room.key, info.body, Crypto.aad(S.room.id, 'manifest'));
+    return JSON.parse(new TextDecoder().decode(plain));
+}
+
+/* ------------------------------------------------------------------ peers */
+
+async function getIceServers() {
+    if (S.iceServers) return S.iceServers;
+    let extra = [];
+    try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 3000);
+        const res = await fetch('/api/turn', { cache: 'no-store', signal: ctrl.signal });
+        clearTimeout(timer);
+        if (res.ok) extra = (await res.json()).iceServers || [];
+    } catch { /* TURN is optional */ }
+    S.iceServers = [...CONFIG.iceServers, ...extra];
+    return S.iceServers;
+}
+
+async function peerOptions() {
+    return { ...CONFIG.peer, config: { iceServers: await getIceServers() } };
+}
+
+function send(conn, message) {
+    if (conn && conn.open) conn.send(JSON.stringify(message));
+}
+
+function parseMessage(data) {
+    if (typeof data !== 'string') return null;
+    try {
+        const msg = JSON.parse(data);
+        return msg && typeof msg.t === 'string' ? msg : null;
+    } catch {
+        return null;
+    }
+}
+
+/* ---------------- source side */
+
+// Resolves true when this tab owns the room id, false if another device owns it,
+// null if the signaling server is unreachable.
+async function startHosting() {
+    const options = await peerOptions();
+    return new Promise((resolve) => {
+        let settled = false;
+        const settle = (value) => {
+            if (!settled) {
+                settled = true;
+                resolve(value);
+            }
+        };
+        const peer = new Peer(CONFIG.peerPrefix + S.room.id, options);
+
+        peer.on('open', () => {
+            if (S.leaving) {
+                peer.destroy();
+                settle(null);
+                return;
+            }
+            if (S.hostPeer === peer) {
+                setHostStatus();
+                return;
+            }
+            S.hostPeer = peer;
+            becomeHost();
+            settle(true);
+        });
+
+        peer.on('connection', onIncomingConnection);
+
+        peer.on('disconnected', () => {
+            if (S.hostPeer !== peer || peer.destroyed || S.leaving) return;
+            setStatus('serverReconnecting', 'warn');
+            setTimeout(() => {
+                if (S.hostPeer === peer && !peer.destroyed && peer.disconnected) peer.reconnect();
+            }, 3000);
+        });
+
+        peer.on('error', (err) => {
+            if (err.type === 'unavailable-id') {
+                peer.destroy();
+                if (S.hostPeer === peer) {
+                    S.hostPeer = null;
+                    demoteToClient();
+                }
+                settle(false);
+                return;
+            }
+            console.warn('[source]', err.type, err.message);
+            if (!settled && FATAL_PEER_ERRORS.has(err.type)) {
+                peer.destroy();
+                settle(null);
+            }
+        });
+    });
+}
+
+function becomeHost() {
+    S.role = 'host';
+    S.retries = 0;
+    clearTimeout(S.retryTimer);
+    if (S.relayAbort) stopRelayDownload();
+    if (S.hostConn) {
+        const conn = S.hostConn;
+        S.hostConn = null;
+        conn.close();
+    }
+    if (S.clientPeer) {
+        S.clientPeer.destroy();
+        S.clientPeer = null;
+    }
+    broadcastPeers();
+    renderAll();
+}
+
+function demoteToClient() {
+    S.role = null;
+    for (const client of S.clients.values()) client.conn.close();
+    S.clients.clear();
+    connectAsClient();
+}
+
+function setHostStatus() {
+    if (S.role !== 'host') return;
+    if (S.clients.size) setStatus('hostingActive', 'ok', { n: S.clients.size });
+    else setStatus('hosting', 'ok');
+}
+
+function broadcastPeers() {
+    S.peersOnline = S.clients.size + 1;
+    for (const client of S.clients.values()) send(client.conn, { t: 'peers', n: S.peersOnline });
+    setHostStatus();
+    renderBadges();
+}
+
+function onIncomingConnection(conn) {
+    const client = { conn, token: 0, complete: false, seen: Date.now() };
+
+    conn.on('open', () => {
+        client.seen = Date.now();
+        S.clients.set(conn.connectionId, client);
+        send(conn, { t: 'manifest', files: S.files.map(fileMeta) });
+        broadcastPeers();
+    });
+
+    conn.on('data', (data) => {
+        client.seen = Date.now();
+        const msg = parseMessage(data);
+        if (!msg) return;
+        if (msg.t === 'get') {
+            client.token++;
+            serveFile(client, msg.f, msg.o, client.token);
+        } else if (msg.t === 'have') {
+            client.complete = Boolean(msg.complete);
+        }
+    });
+
+    conn.on('close', () => {
+        client.token++;
+        if (S.clients.delete(conn.connectionId)) broadcastPeers();
+    });
+
+    conn.on('error', (err) => console.warn('[source conn]', err.type, err.message));
+}
+
+function waitForDrain(channel) {
+    return new Promise((resolve) => {
+        const done = () => {
+            channel.removeEventListener('bufferedamountlow', done);
+            clearTimeout(timer);
+            resolve();
+        };
+        channel.bufferedAmountLowThreshold = CONFIG.highWater / 4;
+        channel.addEventListener('bufferedamountlow', done);
+        const timer = setTimeout(done, 1000);
+    });
+}
+
+async function serveFile(client, index, offset, token) {
+    const file = S.files[index];
+    if (!Number.isInteger(index) || !file || !file.blob) return;
+    const { conn } = client;
+    const payload = CONFIG.frameSize - FRAME_HEADER;
+    let pos = Math.min(Math.max(0, Number(offset) || 0), file.size);
+
+    try {
+        while (pos < file.size) {
+            if (client.token !== token || !conn.open || !conn.dataChannel) return;
+            const channel = conn.dataChannel;
+            if (channel.bufferedAmount > CONFIG.highWater) {
+                await waitForDrain(channel);
+                continue;
+            }
+            const end = Math.min(pos + CONFIG.readSize, file.size);
+            const buffer = new Uint8Array(await file.blob.slice(pos, end).arrayBuffer());
+            if (client.token !== token || !conn.open) return;
+            for (let o = 0; o < buffer.length; o += payload) {
+                const part = buffer.subarray(o, Math.min(o + payload, buffer.length));
+                const frame = new Uint8Array(FRAME_HEADER + part.length);
+                const view = new DataView(frame.buffer);
+                view.setUint32(0, index);
+                view.setFloat64(4, pos + o);
+                frame.set(part, FRAME_HEADER);
+                conn.send(frame.buffer);
+            }
+            S.stats.bytes += buffer.length;
+            pos = end;
+        }
+        if (client.token === token) send(conn, { t: 'eof', f: index });
+    } catch (err) {
+        console.warn('[source] serving failed', err);
+    }
+}
+
+/* ---------------- receiver side */
+
+async function createClientPeer() {
+    const options = await peerOptions();
+    return new Promise((resolve) => {
+        let settled = false;
+        const peer = new Peer(options);
+
+        peer.on('open', () => {
+            if (!settled) {
+                settled = true;
+                resolve(peer);
+            }
+        });
+
+        peer.on('error', (err) => {
+            if (err.type === 'peer-unavailable') {
+                if (S.clientPeer === peer && S.hostConn) hostLost(S.hostConn);
+                return;
+            }
+            console.warn('[receiver]', err.type, err.message);
+            if (!settled && FATAL_PEER_ERRORS.has(err.type)) {
+                settled = true;
+                peer.destroy();
+                resolve(null);
+            }
+        });
+
+        peer.on('disconnected', () => {
+            if (S.clientPeer !== peer || peer.destroyed || S.leaving) return;
+            setTimeout(() => {
+                if (S.clientPeer === peer && !peer.destroyed && peer.disconnected) peer.reconnect();
+            }, 3000);
+        });
+    });
+}
+
+async function connectAsClient() {
+    clearTimeout(S.retryTimer);
+    if (S.leaving || S.role === 'host' || S.hostConn || S.connecting || S.claiming) return;
+    S.connecting = true;
+    try {
+        if (S.mode !== 'relay') setStatus(S.retries ? 'reconnecting' : 'connecting', 'busy');
+
+        if (!S.clientPeer || S.clientPeer.destroyed || S.clientPeer.disconnected) {
+            if (S.clientPeer) S.clientPeer.destroy();
+            S.clientPeer = null;
+            const peer = await createClientPeer();
+            if (S.leaving || S.role === 'host') {
+                if (peer) peer.destroy();
+                return;
+            }
+            if (!peer) {
+                S.retries++;
+                setStatus('serverDown', 'warn');
+                if (allDone()) setTimeout(tryTakeover, 0);
+                else scheduleRetry();
+                return;
+            }
+            S.clientPeer = peer;
+        }
+
+        const conn = S.clientPeer.connect(CONFIG.peerPrefix + S.room.id, { reliable: true, serialization: 'raw' });
+        S.hostConn = conn;
+        const timer = setTimeout(() => {
+            if (!conn.open) hostLost(conn);
+        }, CONFIG.connectTimeout);
+
+        conn.on('open', () => {
+            clearTimeout(timer);
+            if (S.hostConn !== conn) {
+                conn.close();
+                return;
+            }
+            S.retries = 0;
+            S.role = 'client';
+            S.hostSeen = Date.now();
+            send(conn, { t: 'have', complete: allDone() });
+            if (S.mode !== 'relay') setStatus(allDone() ? 'seeding' : 'connected', 'ok');
+            renderBadges();
+        });
+        conn.on('data', (data) => {
+            if (S.hostConn !== conn) return;
+            S.hostSeen = Date.now();
+            onClientData(data);
+        });
+        conn.on('close', () => {
+            clearTimeout(timer);
+            hostLost(conn);
+        });
+        conn.on('error', (err) => console.warn('[receiver conn]', err.type, err.message));
+    } finally {
+        S.connecting = false;
+    }
+}
+
+function hostLost(conn) {
+    if (conn !== S.hostConn) return;
+    S.hostConn = null;
+    conn.close();
+    S.active = -1;
+    S.peersOnline = 1;
+    if (S.role === 'client') S.role = null;
+    renderBadges();
+    if (S.leaving || S.role === 'host') return;
+
+    S.retries++;
+    if (allDone()) {
+        tryTakeover();
+        return;
+    }
+    if (S.retries >= 2 && S.mode !== 'relay') startRelayDownload();
+    if (S.mode !== 'relay') {
+        if (!S.files.length && S.retries >= 3 && !S.relay.remote) setStatus('notFound', 'err');
+        else setStatus(S.files.length ? 'sourceOffline' : 'searching', 'warn');
+    }
+    scheduleRetry();
+}
+
+function scheduleRetry() {
+    clearTimeout(S.retryTimer);
+    if (S.leaving || S.role === 'host') return;
+    const delay = Math.min(1500 * Math.max(1, S.retries), 10000) + Math.random() * 1000;
+    S.retryTimer = setTimeout(connectAsClient, delay);
+}
+
+async function tryTakeover() {
+    if (S.claiming || S.role === 'host' || S.leaving) return;
+    S.claiming = true;
+    setStatus('takingOver', 'busy');
+    await sleep(200 + Math.random() * 1500);
+    const result = S.leaving || S.role === 'host' ? null : await startHosting();
+    S.claiming = false;
+    if (result !== true) scheduleRetry();
+}
+
+function heartbeat() {
+    const now = Date.now();
+    for (const client of S.clients.values()) {
+        if (now - client.seen > CONFIG.peerTimeout) client.conn.close();
+        else send(client.conn, { t: 'ping' });
+    }
+    const conn = S.hostConn;
+    if (conn && conn.open) {
+        if (now - S.hostSeen > CONFIG.peerTimeout) hostLost(conn);
+        else send(conn, { t: 'ping' });
+    }
+}
+
+function onClientData(data) {
+    if (data instanceof ArrayBuffer) {
+        onChunk(data);
+        return;
+    }
+    const msg = parseMessage(data);
+    if (!msg) return;
+    if (msg.t === 'manifest') {
+        if (!applyManifest(msg.files)) return;
+        if (S.mode === 'relay') stopRelayDownload();
+        requestNext();
+    } else if (msg.t === 'peers') {
+        S.peersOnline = Number(msg.n) || 1;
+        renderBadges();
+    } else if (msg.t === 'eof') {
+        onEof(msg.f);
+    }
+}
+
+function applyManifest(list) {
+    if (!Array.isArray(list) || list.length > 10000) return false;
+    const metas = list.map((m) => ({
+        name: String(m?.name ?? 'file').slice(0, 255) || 'file',
+        size: Number(m?.size),
+        type: String(m?.type ?? '').slice(0, 255),
+        lastModified: Number(m?.lastModified) || 0,
+    }));
+    if (metas.some((m) => !Number.isSafeInteger(m.size) || m.size < 0)) return false;
+
+    if (S.files.length) {
+        const same = S.files.length === metas.length
+            && S.files.every((f, i) => f.name === metas[i].name && f.size === metas[i].size);
+        if (!same) console.warn('Manifest does not match the known file list');
+        return same;
+    }
+    S.files = metas.map((m) => makeEntry(m));
+    renderFiles();
+    return true;
+}
+
+function makeEntry(meta, blob = null) {
+    return {
+        ...meta,
+        blob,
+        parts: [],
+        partsBytes: 0,
+        received: blob ? meta.size : 0,
+        thumbUrl: null,
+        ui: null,
+        dirty: true,
+    };
+}
+
+function requestNext() {
+    if (S.mode === 'relay' || !S.hostConn || !S.hostConn.open) return;
+    const index = S.files.findIndex((f) => !f.blob);
+    if (index < 0) {
+        S.active = -1;
+        onAllDone();
+        return;
+    }
+    S.active = index;
+    send(S.hostConn, { t: 'get', f: index, o: S.files[index].received });
+    setStatus('downloading', 'busy');
+    scheduleRender();
+}
+
+function onChunk(buffer) {
+    if (buffer.byteLength < FRAME_HEADER) return;
+    const view = new DataView(buffer);
+    const index = view.getUint32(0);
+    const offset = view.getFloat64(4);
+    const file = S.files[index];
+    if (index !== S.active || !file || file.blob || offset !== file.received) return;
+    const part = new Uint8Array(buffer, FRAME_HEADER);
+    if (file.received + part.length > file.size) return;
+    appendPart(file, part);
+}
+
+function onEof(index) {
+    const file = S.files[index];
+    if (index !== S.active || !file || file.blob) return;
+    if (file.received === file.size) {
+        finalize(file);
+        requestNext();
+    } else {
+        send(S.hostConn, { t: 'get', f: index, o: file.received });
+    }
+}
+
+function appendPart(file, part) {
+    file.parts.push(part);
+    file.received += part.byteLength;
+    file.partsBytes += part.byteLength;
+    if (file.partsBytes > 16 * 1024 * 1024) {
+        // Let the browser move large data out of the JS heap.
+        file.parts = [new Blob(file.parts)];
+        file.partsBytes = 0;
+    }
+    S.stats.bytes += part.byteLength;
+    file.dirty = true;
+    scheduleRender();
+}
+
+function truncate(file, bytes) {
+    if (file.received <= bytes) return;
+    file.parts = bytes ? [new Blob(file.parts).slice(0, bytes)] : [];
+    file.partsBytes = 0;
+    file.received = bytes;
+    file.dirty = true;
+}
+
+function finalize(file) {
+    file.blob = new Blob(file.parts, { type: file.type || 'application/octet-stream' });
+    file.parts = [];
+    file.partsBytes = 0;
+    file.received = file.size;
+    file.dirty = true;
+    scheduleRender();
+    if (allDone()) onAllDone();
+}
+
+function onAllDone() {
+    if (S.finished) return;
+    S.finished = true;
+    if (!S.originLocal) toast(t('allReceived'), 'success');
+    if (S.role === 'host') {
+        setHostStatus();
+    } else if (S.hostConn && S.hostConn.open) {
+        send(S.hostConn, { t: 'have', complete: true });
+        setStatus('seeding', 'ok');
+    } else {
+        tryTakeover();
+    }
+    renderAll();
+}
+
+/* ------------------------------------------------------------------ relay flows */
+
+async function uploadToRelay() {
+    const { config } = S.relay;
+    const room = S.room;
+    const chunkSize = config.chunkSize;
+    const bytes = totalSize(S.files);
+    const total = Math.ceil(bytes / chunkSize);
+    const upload = { state: 'uploading', done: 0, total };
+    S.relay.upload = upload;
+    renderRelay();
+
+    try {
+        const token = b64url.encode(crypto.getRandomValues(new Uint8Array(24)));
+        const manifest = { v: 1, chunkSize, files: S.files.map(fileMeta) };
+        const body = await Crypto.encrypt(
+            room.key,
+            new TextEncoder().encode(JSON.stringify(manifest)),
+            Crypto.aad(room.id, 'manifest'),
+        );
+        const created = await Relay.create(room.id, token, bytes, total, body);
+        S.ownerToken = token;
+        storage('set', ownerKey(room.id), token);
+        renderRoomActions();
+
+        // All files are stored as one concatenated stream so many small files do not
+        // waste one chunk each and the server can enforce the size limit exactly.
+        const stream = new Blob(S.files.map((f) => f.blob));
+        let next = 0;
+        const worker = async () => {
+            while (next < total && !S.leaving) {
+                const n = next++;
+                const plain = await stream.slice(n * chunkSize, (n + 1) * chunkSize).arrayBuffer();
+                const cipher = await Crypto.encrypt(room.key, plain, Crypto.aad(room.id, n));
+                await Relay.put(room.id, n, token, cipher);
+                upload.done++;
+                renderRelay();
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(CONFIG.relayConcurrency, total) }, worker));
+        if (S.leaving) return;
+        upload.state = 'ready';
+        S.relay.remote = { expiresAt: created.expiresAt, total, uploaded: total };
+    } catch (err) {
+        console.warn('Cloud backup upload failed', err);
+        upload.state = 'failed';
+    }
+    renderRelay();
+}
+
+async function refreshRelayInfo() {
+    const info = await Relay.info(S.room.id);
+    if (!info) return;
+    S.relay.remote = { expiresAt: info.expiresAt, total: info.total, uploaded: info.uploaded };
+    renderRelay();
+    if (!S.files.length) {
+        try {
+            applyManifest((await decryptManifest(info)).files);
+        } catch { /* wrong key; handled when the backup is actually needed */ }
+    }
+}
+
+async function startRelayDownload() {
+    if (S.mode === 'relay' || S.relayBusy || !S.relay.config || !S.room.key || allDone()) return;
+    S.relayBusy = true;
+    let ctrl = null;
+    try {
+        const info = await Relay.info(S.room.id);
+        if (!info) {
+            S.relay.remote = null;
+            renderRelay();
+            return;
+        }
+        S.relay.remote = { expiresAt: info.expiresAt, total: info.total, uploaded: info.uploaded };
+        renderRelay();
+
+        let manifest;
+        try {
+            manifest = await decryptManifest(info);
+        } catch {
+            toast(t('badKey'), 'error');
+            return;
+        }
+        if (!applyManifest(manifest.files)) return;
+        if ((S.hostConn && S.hostConn.open) || S.role === 'host' || allDone() || S.leaving) return;
+
+        ctrl = new AbortController();
+        S.relayAbort = ctrl;
+        S.mode = 'relay';
+        S.active = -1;
+        setStatus('relayDownloading', 'busy');
+        await relayDownload(manifest.chunkSize, ctrl.signal);
+    } catch (err) {
+        if (err.name !== 'AbortError') {
+            console.warn('Cloud backup download failed', err);
+            toast(t('relayFailed'), 'error');
+        }
+    } finally {
+        S.relayBusy = false;
+        if (ctrl && S.relayAbort === ctrl) {
+            S.relayAbort = null;
+            S.mode = 'p2p';
+            if (!allDone() && !S.leaving) {
+                if (S.hostConn && S.hostConn.open) requestNext();
+                else setStatus('sourceOffline', 'warn');
+            }
+        }
+    }
+}
+
+function stopRelayDownload() {
+    if (S.relayAbort) S.relayAbort.abort();
+    S.relayAbort = null;
+    S.mode = 'p2p';
+}
+
+async function relayDownload(chunkSize, signal) {
+    const roomId = S.room.id;
+    const starts = [];
+    let acc = 0;
+    for (const f of S.files) {
+        starts.push(acc);
+        acc += f.size;
+    }
+    const totalChunks = Math.ceil(acc / chunkSize);
+
+    for (const f of S.files) if (!f.blob && f.size === 0) finalize(f);
+    const first = S.files.findIndex((f) => !f.blob);
+    if (first < 0) return;
+
+    let c = Math.floor((starts[first] + S.files[first].received) / chunkSize);
+    S.files.forEach((f, i) => {
+        if (!f.blob) truncate(f, Math.max(0, c * chunkSize - starts[i]));
+    });
+
+    const needs = (start, end) => S.files.some((f, i) => !f.blob && starts[i] + f.size > start && starts[i] < end);
+
+    for (; c < totalChunks && !allDone(); c++) {
+        const gStart = c * chunkSize;
+        if (!needs(gStart, gStart + chunkSize)) continue;
+
+        let buffer = null;
+        let idle = 0;
+        while (!buffer) {
+            if (signal.aborted) throw abortError();
+            try {
+                buffer = await Relay.chunk(roomId, c, signal);
+            } catch (err) {
+                if (err.name === 'AbortError') throw err;
+            }
+            if (!buffer) {
+                idle += 3000;
+                if (idle > CONFIG.relayStallMs) throw new Error('Cloud backup stalled');
+                setStatus('relayWaiting', 'warn');
+                await sleep(3000);
+            }
+        }
+
+        const plain = new Uint8Array(await Crypto.decrypt(S.room.key, buffer, Crypto.aad(roomId, c)));
+        if (signal.aborted) throw abortError();
+        setStatus('relayDownloading', 'busy');
+
+        const gEnd = gStart + plain.length;
+        S.files.forEach((f, i) => {
+            if (f.blob) return;
+            const fileStart = starts[i];
+            const from = Math.max(gStart, fileStart + f.received);
+            const to = Math.min(gEnd, fileStart + f.size);
+            if (from >= to || from !== fileStart + f.received) return;
+            appendPart(f, plain.subarray(from - gStart, to - gStart));
+            if (f.received === f.size) finalize(f);
+        });
+    }
+}
+
+function startTouchLoop() {
+    if (S.touchTimer) return;
+    S.touchTimer = setInterval(async () => {
+        if (!S.room || !S.relay.config || !S.relay.remote || S.leaving) return;
+        const res = await Relay.touch(S.room.id);
+        if (res && res.expiresAt) {
+            S.relay.remote.expiresAt = res.expiresAt;
+            renderRelay();
+        }
+    }, CONFIG.touchInterval);
+}
+
+/* ------------------------------------------------------------------ room lifecycle */
+
+async function createRoom() {
+    if (!S.pending.length) {
+        toast(t('noFiles'), 'error');
+        return;
+    }
+    el.shareBtn.disabled = true;
+
+    const raw = crypto.getRandomValues(new Uint8Array(32));
+    S.room = { id: randomString(12), keyStr: b64url.encode(raw), key: await Crypto.importKey(raw) };
+    S.files = S.pending.map((f) => makeEntry(fileMeta(f), f));
+    S.pending = [];
+    S.originLocal = true;
+    S.finished = true;
+
+    const config = S.relay.config;
+    const wantRelay = config && el.relayCheckbox.checked && totalSize(S.files) <= config.maxBytes;
+    S.relay.upload = wantRelay ? null : { state: 'off' };
+
+    history.replaceState(null, '', shareUrl());
+    showRoom();
+    startTouchLoop();
+    if (wantRelay) uploadToRelay();
+
+    for (let attempt = 1; !S.leaving; attempt++) {
+        const result = await startHosting();
+        if (result === true) return;
+        if (result === false) {
+            // Someone already owns this id (practically impossible for a fresh room).
+            connectAsClient();
+            return;
+        }
+        setStatus('serverDown', 'warn');
+        await sleep(Math.min(2000 * attempt, 10000));
+    }
+}
+
+async function joinRoom(roomId, keyStr) {
+    let key = null;
+    try {
+        const raw = b64url.decode(keyStr);
+        if (raw.length === 32) key = await Crypto.importKey(raw);
+    } catch { /* link without a valid key: P2P only */ }
+
+    S.room = { id: roomId, keyStr, key };
+    S.ownerToken = storage('get', ownerKey(roomId));
+    showRoom();
+    startTouchLoop();
+    if (key && S.relay.config) refreshRelayInfo();
+    connectAsClient();
+}
+
+function teardown() {
+    S.leaving = true;
+    clearTimeout(S.retryTimer);
+    clearInterval(S.touchTimer);
+    stopRelayDownload();
+    for (const client of S.clients.values()) client.conn.close();
+    if (S.hostConn) S.hostConn.close();
+    if (S.hostPeer) S.hostPeer.destroy();
+    if (S.clientPeer) S.clientPeer.destroy();
+}
+
+function leaveRoom() {
+    if (S.role === 'host' && !relayReady() && !confirm(t('leaveConfirm'))) return;
+    teardown();
+    location.href = location.pathname;
+}
+
+async function stopSharing() {
+    if (!confirm(t('stopConfirm'))) return;
+    teardown();
+    if (S.ownerToken) await Relay.remove(S.room.id, S.ownerToken);
+    storage('remove', ownerKey(S.room.id));
+    location.href = location.pathname;
+}
+
+function relayReady() {
+    const remote = S.relay.remote;
+    return Boolean(remote && remote.uploaded >= remote.total && remote.expiresAt > Date.now());
+}
+
+function onBeforeUnload(e) {
+    if (S.leaving || !S.room) return;
+    const uploading = S.relay.upload && S.relay.upload.state === 'uploading';
+    const soleSource = S.role === 'host' && !relayReady();
+    const midDownload = !S.originLocal && S.files.some((f) => f.received > 0) && !allDone();
+    if (uploading || soleSource || midDownload) {
+        e.preventDefault();
+        e.returnValue = '';
+    }
+}
+
+/* ------------------------------------------------------------------ rendering */
+
+function bindDom() {
+    for (const id of [
+        'homeView', 'roomView', 'dropzone', 'fileInput', 'pendingBox', 'pendingSummary', 'pendingList', 'clearBtn',
+        'relayOption', 'relayCheckbox', 'relayOptionHint', 'shareBtn', 'statusDot', 'statusText', 'roleBadge',
+        'speedBadge', 'speedIcon', 'speedText', 'peerBadge', 'peerCount', 'shareUrl', 'copyBtn', 'qrBtn',
+        'nativeShareBtn', 'qrBox', 'relayLine', 'relayText', 'relayBar', 'relayFill', 'downloadAllBtn', 'overall',
+        'overallText', 'overallPct', 'overallFill', 'roomFiles', 'filesEmpty', 'newShareBtn', 'stopBtn', 'lightbox',
+        'lightboxImg', 'lightboxName', 'toasts', 'langBtn', 'langLabel',
+    ]) {
+        el[id] = document.getElementById(id);
+    }
+}
+
+function applyI18n() {
+    document.documentElement.lang = lang;
+    for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
+    el.langLabel.textContent = lang === 'tr' ? 'EN' : 'TR';
+    renderPending();
+    if (S.room) renderAll();
+}
+
+function showHome() {
+    el.homeView.classList.remove('hidden');
+    el.roomView.classList.add('hidden');
+}
+
+function showRoom() {
+    el.homeView.classList.add('hidden');
+    el.roomView.classList.remove('hidden');
+    el.shareUrl.value = shareUrl();
+    el.nativeShareBtn.classList.toggle('hidden', typeof navigator.share !== 'function');
+    renderFiles();
+    renderAll();
+}
+
+function renderAll() {
+    renderStatus();
+    renderBadges();
+    renderRelay();
+    renderRoomActions();
+    for (const f of S.files) f.dirty = true;
+    renderProgress();
+}
+
+function setStatus(key, tone, vars = {}) {
+    S.status = { key, tone, vars };
+    renderStatus();
+}
+
+function renderStatus() {
+    if (!S.room) return;
+    el.statusDot.className = `dot ${S.status.tone}`;
+    el.statusText.textContent = t(S.status.key, S.status.vars);
+}
+
+function renderBadges() {
+    if (!S.room) return;
+    let role = '';
+    if (S.role === 'host') role = t('roleHost');
+    else if (allDone() && !S.originLocal) role = t('roleSeed');
+    else if (!S.originLocal) role = t('roleClient');
+    el.roleBadge.textContent = role;
+    el.peerCount.textContent = String(S.peersOnline);
+    el.peerBadge.classList.toggle('hidden', S.role !== 'host' && !S.hostConn);
+}
+
+function renderRoomActions() {
+    if (!S.room) return;
+    el.stopBtn.classList.toggle('hidden', !(S.originLocal || S.ownerToken));
+    const downloadable = !S.originLocal && S.files.length > 1 && S.files.some((f) => f.blob);
+    el.downloadAllBtn.classList.toggle('hidden', !downloadable);
+}
+
+function renderRelay() {
+    if (!S.room) return;
+    const { config, upload, remote } = S.relay;
+    let text = '';
+    let tone = '';
+    let progress = null;
+
+    if (!config || !S.room.key) {
+        text = '';
+    } else if (upload && upload.state === 'uploading') {
+        progress = upload.total ? upload.done / upload.total : 1;
+        text = t('relayUploading', { p: Math.floor(progress * 100) });
+    } else if (upload && upload.state === 'failed') {
+        text = t('relayUploadFailed');
+        tone = 'err';
+    } else if (remote) {
+        if (remote.expiresAt <= Date.now()) {
+            text = t('relayExpired');
+        } else if (remote.uploaded < remote.total) {
+            text = t('relayPartial', { p: Math.floor((remote.uploaded / remote.total) * 100) });
+        } else {
+            text = t('relayReady', { time: formatDuration(config.ttlMinutes * 60000) });
+            tone = 'ok';
+        }
+    } else if (upload && upload.state === 'off') {
+        text = t('relayOff');
+    }
+
+    el.relayLine.className = `relay-line ${tone}${text ? '' : ' hidden'}`;
+    el.relayText.textContent = text;
+    el.relayBar.classList.toggle('hidden', progress === null);
+    if (progress !== null) el.relayFill.style.width = `${(progress * 100).toFixed(1)}%`;
+}
+
+function renderFiles() {
+    el.filesEmpty.classList.toggle('hidden', S.files.length > 0);
+    if (!S.files.length || S.files[0].ui) return;
+    el.roomFiles.replaceChildren(...S.files.map(buildRow));
+    renderRoomActions();
+}
+
+function buildRow(file) {
+    const thumb = h('div', { class: 'file-thumb' }, icon(iconClass(file)));
+    const meta = h('div', { class: 'file-meta' });
+    const fill = h('div', { class: 'fill' });
+    const btn = h('button', { class: 'icon-btn primary', type: 'button' }, icon('fas fa-download'));
+    btn.addEventListener('click', () => downloadFile(file));
+    if (S.originLocal) btn.classList.add('hidden');
+    const row = h(
+        'div',
+        { class: 'file-row' },
+        thumb,
+        h('div', { class: 'file-main' }, h('div', { class: 'file-name', title: file.name, text: file.name }), meta,
+            h('div', { class: 'bar' }, fill)),
+        btn,
+    );
+    file.ui = { row, thumb, meta, fill, btn };
+    file.dirty = true;
+    return row;
+}
+
+function updateRow(file, index) {
+    const { ui } = file;
+    if (!ui) return;
+    file.dirty = false;
+    const pct = file.size ? file.received / file.size : file.blob ? 1 : 0;
+    ui.fill.style.width = `${(pct * 100).toFixed(1)}%`;
+    ui.row.classList.toggle('done', Boolean(file.blob));
+    ui.btn.disabled = !file.blob;
+    ui.btn.title = t('download');
+    ui.btn.setAttribute('aria-label', t('download'));
+
+    let state;
+    if (S.originLocal) state = formatBytes(file.size);
+    else if (file.blob) state = `${formatBytes(file.size)} · ${t('ready')}`;
+    else if (file.received > 0 || index === S.active) state = `${formatBytes(file.received)} / ${formatBytes(file.size)} · ${Math.floor(pct * 100)}%`;
+    else state = `${formatBytes(file.size)} · ${t('waiting')}`;
+    ui.meta.textContent = state;
+
+    if (file.blob && isPreviewable(file) && !file.thumbUrl) {
+        file.thumbUrl = URL.createObjectURL(file.blob);
+        const img = h('img', { src: file.thumbUrl, alt: '' });
+        img.addEventListener('click', () => openLightbox(file));
+        img.addEventListener('error', () => ui.thumb.replaceChildren(icon(iconClass(file))));
+        ui.thumb.replaceChildren(img);
+    }
+}
+
+function scheduleRender() {
+    if (S.renderQueued) return;
+    S.renderQueued = true;
+    requestAnimationFrame(() => {
+        S.renderQueued = false;
+        renderProgress();
+    });
+}
+
+function renderProgress() {
+    if (!S.room) return;
+    S.files.forEach((f, i) => {
+        if (f.dirty) updateRow(f, i);
+    });
+
+    const showOverall = !S.originLocal && S.files.length > 0 && !allDone();
+    el.overall.classList.toggle('hidden', !showOverall);
+    if (showOverall) {
+        const total = totalSize(S.files);
+        const received = S.files.reduce((sum, f) => sum + f.received, 0);
+        const pct = total ? received / total : 0;
+        el.overallFill.style.width = `${(pct * 100).toFixed(1)}%`;
+        el.overallText.textContent = `${formatBytes(received)} / ${formatBytes(total)}`;
+        el.overallPct.textContent = `${Math.floor(pct * 100)}%`;
+    }
+    renderRoomActions();
+    renderBadges();
+}
+
+function tick() {
+    const now = performance.now();
+    const st = S.stats;
+    if (st.lastAt) {
+        const instant = ((st.bytes - st.lastBytes) * 1000) / (now - st.lastAt);
+        st.speed = st.speed * 0.6 + instant * 0.4;
+        if (instant === 0 && st.speed < 64 * 1024) st.speed = 0;
+    }
+    st.lastAt = now;
+    st.lastBytes = st.bytes;
+
+    if (!S.room) return;
+    const showSpeed = st.speed > 0;
+    el.speedBadge.classList.toggle('hidden', !showSpeed);
+    if (showSpeed) {
+        el.speedIcon.className = S.role === 'host' ? 'fas fa-arrow-up' : 'fas fa-arrow-down';
+        el.speedText.textContent = `${formatBytes(st.speed)}/s`;
+    }
+    renderRelay();
+}
+
+function renderPending() {
+    const files = S.pending;
+    el.pendingBox.classList.toggle('hidden', files.length === 0);
+    if (!files.length) return;
+
+    el.pendingList.replaceChildren(
+        ...files.map((file, i) => {
+            const remove = h('button', { class: 'icon-btn remove', type: 'button', 'aria-label': 'Remove' }, icon('fas fa-xmark'));
+            remove.addEventListener('click', () => {
+                S.pending.splice(i, 1);
+                renderPending();
+            });
+            return h(
+                'div',
+                { class: 'file-row' },
+                h('div', { class: 'file-thumb' }, icon(iconClass(file))),
+                h('div', { class: 'file-main' },
+                    h('div', { class: 'file-name', title: file.name, text: file.name }),
+                    h('div', { class: 'file-meta', text: formatBytes(file.size) })),
+                remove,
+            );
+        }),
+    );
+
+    const size = totalSize(files);
+    el.pendingSummary.textContent = `${t('nFiles', { n: files.length })} · ${formatBytes(size)}`;
+
+    const config = S.relay.config;
+    el.relayOption.classList.toggle('hidden', !config);
+    if (config) {
+        const tooBig = size > config.maxBytes;
+        el.relayCheckbox.disabled = tooBig;
+        if (tooBig) el.relayCheckbox.checked = false;
+        el.relayOptionHint.textContent = tooBig
+            ? t('relayTooBig', { max: formatBytes(config.maxBytes) })
+            : t('relayOptionHint', { ttl: formatDuration(config.ttlMinutes * 60000), max: formatBytes(config.maxBytes) });
+    }
+}
+
+function addPending(fileList) {
+    const known = new Set(S.pending.map((f) => `${f.name}|${f.size}|${f.lastModified}`));
+    for (const file of fileList) {
+        const id = `${file.name}|${file.size}|${file.lastModified}`;
+        if (!known.has(id)) {
+            known.add(id);
+            S.pending.push(file);
+        }
+    }
+    renderPending();
+}
+
+function filesFromDrop(dataTransfer) {
+    const items = [...(dataTransfer.items || [])].filter((item) => item.kind === 'file');
+    if (!items.length || typeof items[0].webkitGetAsEntry !== 'function') return [...dataTransfer.files];
+    const files = [];
+    let skipped = false;
+    for (const item of items) {
+        const entry = item.webkitGetAsEntry();
+        if (entry && entry.isDirectory) {
+            skipped = true;
+            continue;
+        }
+        const file = item.getAsFile();
+        if (file) files.push(file);
+    }
+    if (skipped) toast(t('foldersSkipped'), 'error');
+    return files;
+}
+
+function downloadFile(file) {
+    if (!file.blob) return;
+    const url = URL.createObjectURL(file.blob);
+    const a = h('a', { href: url, download: file.name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+async function downloadAll() {
+    for (const file of S.files) {
+        if (!file.blob) continue;
+        downloadFile(file);
+        await sleep(600);
+    }
+}
+
+function openLightbox(file) {
+    el.lightboxImg.src = file.thumbUrl;
+    el.lightboxName.textContent = file.name;
+    el.lightbox.showModal();
+}
+
+function toggleQr() {
+    if (!el.qrBox.firstChild) {
+        const qr = qrcode(0, 'M');
+        qr.addData(shareUrl());
+        qr.make();
+        el.qrBox.append(h('img', { src: qr.createDataURL(6, 2), alt: 'QR' }));
+    }
+    el.qrBox.classList.toggle('hidden');
+}
+
+async function copyLink() {
+    try {
+        await navigator.clipboard.writeText(shareUrl());
+        toast(t('copied'));
+    } catch {
+        el.shareUrl.select();
+        toast(t('copyFailed'), 'error');
+    }
+}
+
+function bindEvents() {
+    const { dropzone, fileInput } = el;
+    dropzone.addEventListener('click', () => fileInput.click());
+    dropzone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            fileInput.click();
+        }
+    });
+    dropzone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropzone.classList.add('drag-over');
+    });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag-over'));
+    dropzone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('drag-over');
+        addPending(filesFromDrop(e.dataTransfer));
+    });
+    // Dropping outside the zone must not navigate away from the page.
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => e.preventDefault());
+
+    fileInput.addEventListener('change', () => {
+        addPending(fileInput.files);
+        fileInput.value = '';
+    });
+    el.clearBtn.addEventListener('click', () => {
+        S.pending = [];
+        renderPending();
+    });
+    el.shareBtn.addEventListener('click', createRoom);
+
+    el.copyBtn.addEventListener('click', copyLink);
+    el.shareUrl.addEventListener('focus', () => el.shareUrl.select());
+    el.qrBtn.addEventListener('click', toggleQr);
+    el.nativeShareBtn.addEventListener('click', () => {
+        navigator.share({ title: t('shareTitle'), url: shareUrl() }).catch(() => {});
+    });
+    el.downloadAllBtn.addEventListener('click', downloadAll);
+    el.newShareBtn.addEventListener('click', leaveRoom);
+    el.stopBtn.addEventListener('click', stopSharing);
+
+    el.lightbox.addEventListener('click', (e) => {
+        if (e.target === el.lightbox || e.target.closest('.lightbox-close')) el.lightbox.close();
+    });
+
+    el.langBtn.addEventListener('click', () => {
+        lang = lang === 'tr' ? 'en' : 'tr';
+        storage('set', 'p2ps:lang', lang);
+        applyI18n();
+    });
+
+    window.addEventListener('beforeunload', onBeforeUnload);
+    // Closing connections and the signaling socket right away lets the others notice
+    // immediately and frees the room id for a takeover.
+    window.addEventListener('pagehide', (e) => {
+        if (!e.persisted && S.room && !S.leaving) teardown();
+    });
+}
+
+/* ------------------------------------------------------------------ boot */
+
+async function init() {
+    bindDom();
+    bindEvents();
+    applyI18n();
+
+    if (typeof RTCPeerConnection === 'undefined' || typeof Peer === 'undefined') {
+        toast(t('noWebrtc'), 'error');
+    }
+
+    const relayConfig = Relay.config().then((config) => {
+        S.relay.config = config;
+        renderPending();
+        renderRelay();
+    });
+    setInterval(tick, 500);
+    setInterval(heartbeat, CONFIG.pingInterval);
+
+    const roomId = new URLSearchParams(location.search).get('r');
+    if (roomId && ROOM_RE.test(roomId)) {
+        await relayConfig;
+        joinRoom(roomId, location.hash.slice(1));
+    } else {
+        showHome();
+    }
+}
+
+document.addEventListener('DOMContentLoaded', init);

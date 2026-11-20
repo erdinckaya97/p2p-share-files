@@ -1,7 +1,16 @@
-# Cloudflare Pages Configuration
-name = "image-share-p2p"
-compatibility_date = "2024-01-01"
+# Cloudflare Pages configuration.
+# `name` must match your Pages project name.
+name = "p2p-share-files"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = "./public"
 
-[site]
-bucket = "./"
+[vars]
+# How long the encrypted cloud backup survives after the last device leaves the room.
+RELAY_TTL_MINUTES = "60"
+# Maximum total size (MB) of a room that is backed up to the cloud.
+RELAY_MAX_MB = "500"
 
+# Remove this block to disable the cloud backup entirely (pure P2P).
+[[r2_buckets]]
+binding = "RELAY"
+bucket_name = "p2p-share-relay"
