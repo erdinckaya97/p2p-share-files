@@ -46,6 +46,7 @@ const FATAL_PEER_ERRORS = new Set([
 
 const I18N = {
     tr: {
+        eyebrow: 'Cihazdan cihaza · Ücretsiz · Kayıt yok',
         title: 'Dosyaları anında paylaş',
         subtitle: 'Sunucuya yüklemeden, doğrudan cihazdan cihaza. Bağlantıyı gönder, gerisini tarayıcı halletsin.',
         dropTitle: 'Dosyaları buraya sürükle',
@@ -72,7 +73,7 @@ const I18N = {
         waitingManifest: 'Dosya listesi bekleniyor…',
         newShare: 'Yeni paylaşım',
         stopShare: 'Paylaşımı durdur',
-        footer: 'WebRTC ile cihazdan cihaza · Bulut yedeği uçtan uca şifreli',
+        footer: 'WebRTC ile cihazdan cihaza · Dosyalar hiçbir sunucuya yüklenmez',
         ready: 'Hazır',
         waiting: 'Sırada',
         roleHost: 'Kaynak',
@@ -113,6 +114,7 @@ const I18N = {
         shareTitle: 'Dosya paylaşımı',
     },
     en: {
+        eyebrow: 'Device to device · Free · No sign-up',
         title: 'Share files instantly',
         subtitle: 'Device to device, without uploading to a server. Send the link and let the browser do the rest.',
         dropTitle: 'Drop files here',
@@ -139,7 +141,7 @@ const I18N = {
         waitingManifest: 'Waiting for the file list…',
         newShare: 'New share',
         stopShare: 'Stop sharing',
-        footer: 'Device to device over WebRTC · Cloud backup is end-to-end encrypted',
+        footer: 'Device to device over WebRTC · Files are never uploaded to a server',
         ready: 'Ready',
         waiting: 'Queued',
         roleHost: 'Source',
