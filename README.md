@@ -2,215 +2,215 @@
 
 # 🔗 P2P Share
 
-**Dosyalarını sunucuya yüklemeden, doğrudan cihazdan cihaza paylaş.**
+**Share files directly from device to device, without uploading them to a server.**
 
-Bağlantıyı gönder, gerisini tarayıcı halletsin. Bir cihaz açık kaldığı sürece paylaşım yaşar.
+Send the link and let the browser do the rest. The share stays alive as long as one device is online.
 
 [![Cloudflare Pages](https://img.shields.io/badge/Cloudflare-Pages-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://pages.cloudflare.com/)
 [![WebRTC](https://img.shields.io/badge/WebRTC-P2P-333333?style=for-the-badge&logo=webrtc&logoColor=white)](https://webrtc.org/)
-[![Encryption](https://img.shields.io/badge/AES--256--GCM-Uçtan%20uca-10b981?style=for-the-badge&logo=letsencrypt&logoColor=white)](#-güvenlik)
-[![License](https://img.shields.io/badge/Lisans-MIT-6366f1?style=for-the-badge)](#-lisans)
+[![Encryption](https://img.shields.io/badge/AES--256--GCM-End--to--end-10b981?style=for-the-badge&logo=letsencrypt&logoColor=white)](#-security)
+[![License](https://img.shields.io/badge/License-MIT-6366f1?style=for-the-badge)](#-license)
 
-[Özellikler](#-özellikler) · [Nasıl çalışır](#-nasıl-çalışır) · [Kurulum](#-kurulum) · [Ayarlar](#️-ayarlar) · [Güvenlik](#-güvenlik)
+[Features](#-features) · [How it works](#-how-it-works) · [Setup](#-setup) · [Configuration](#️-configuration) · [Security](#-security)
 
 </div>
 
 ---
 
-## ✨ Özellikler
+## ✨ Features
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-### ⚡ Doğrudan aktarım
-Dosyalar WebRTC ile tarayıcıdan tarayıcıya gider. Boyut ya da adet sınırı yok, sunucu aradan çıkar.
+### ⚡ Direct transfer
+Files travel browser to browser over WebRTC. No size or file count limits, no server in the middle.
 
 </td>
 <td width="50%" valign="top">
 
-### 👥 Yaşayan oda
-Dosyaları tamamen alan her cihaz otomatik olarak kaynak olur. İlk paylaşan çıksa bile **açık kalan herhangi bir cihaz** paylaşımı devralır.
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### ☁️ Şifreli bulut yedeği
-Kimse çevrimiçi değilse dosyalar Cloudflare R2'deki geçici yedekten iner. Son cihaz çıktıktan sonra **60 dakika** saklanır, sonra kendiliğinden silinir.
-
-</td>
-<td width="50%" valign="top">
-
-### 🔄 Kesintiye dayanıklı
-Aktarım ortasında bağlantı koparsa alıcı kaldığı yerden devam eder: başka bir cihazdan ya da buluttan.
+### 👥 Living rooms
+Every device that receives all files automatically becomes a source. Even if the original sender leaves, **any device that is still online** takes over the share.
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-### 🔒 Uçtan uca şifreli
-Yedek tarayıcıda AES-256-GCM ile şifrelenir. Anahtar bağlantının `#` kısmında durur, sunucuya hiç gitmez.
+### ☁️ Encrypted cloud backup
+When nobody is online, files are downloaded from a temporary backup on Cloudflare R2. It is kept for **60 minutes** after the last device leaves, then deleted automatically.
 
 </td>
 <td width="50%" valign="top">
 
-### 📱 Her cihazda
-Mobil uyumlu arayüz, QR kod ile hızlı paylaşım, görsel önizleme, Türkçe / İngilizce dil desteği.
+### 🔄 Resilient to drops
+If the connection breaks mid-transfer, the receiver resumes where it left off, from another device or from the backup.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 🔒 End-to-end encrypted
+The backup is encrypted in the browser with AES-256-GCM. The key lives in the `#` part of the link and never reaches the server.
+
+</td>
+<td width="50%" valign="top">
+
+### 📱 Works everywhere
+Mobile-friendly UI, QR code sharing, image previews, and Turkish / English language support.
 
 </td>
 </tr>
 </table>
 
-## 🧭 Nasıl çalışır
+## 🧭 How it works
 
-Paylaşım bağlantısı bir **oda**dır:
+A share link is a **room**:
 
 ```
-https://site.pages.dev/?r=<odaId>#<şifreAnahtarı>
+https://site.pages.dev/?r=<roomId>#<encryptionKey>
 ```
 
-O an odanın kimliği kimdeyse dosyaları o gönderir. Kaynak giderse oda boş kalmaz:
+Whoever currently holds the room's ID serves the files. If that device goes away, the room does not die:
 
 ```mermaid
 flowchart LR
-    A["👤 Paylaşan<br/>dosyaları seçer"] -->|WebRTC| B["👤 Alıcı 1"]
-    A -->|WebRTC| C["👤 Alıcı 2"]
-    A -.->|şifreli yedek| R[("☁️ Cloudflare R2<br/>geçici")]
-    B -->|"paylaşan çıkınca<br/>kaynağı devralır"| D["👤 Sonradan gelen"]
-    R -.->|"kimse çevrimiçi<br/>değilse"| E["👤 Alıcı 3"]
+    A["👤 Sender<br/>picks files"] -->|WebRTC| B["👤 Receiver 1"]
+    A -->|WebRTC| C["👤 Receiver 2"]
+    A -.->|encrypted backup| R[("☁️ Cloudflare R2<br/>temporary")]
+    B -->|"takes over when<br/>the sender leaves"| D["👤 Late joiner"]
+    R -.->|"when nobody<br/>is online"| E["👤 Receiver 3"]
 ```
 
-| Durum | Ne olur? |
+| Situation | What happens |
 | --- | --- |
-| Paylaşan çevrimiçi | Alıcılar dosyaları doğrudan ondan alır |
-| Paylaşan çıktı, tamamlanmış bir alıcı var | O alıcı ~1 saniyede kaynak olur, yeni gelenlere o gönderir |
-| Kimse çevrimiçi değil | Alıcı şifreli yedekten indirir ve kendisi kaynak olur |
-| Aktarım ortasında kopma | Kalan kısım başka bir kaynaktan ya da yedekten tamamlanır |
+| Sender is online | Receivers download directly from the sender |
+| Sender left, a finished receiver is online | That receiver becomes the source in ~1 second and serves newcomers |
+| Nobody is online | The receiver downloads from the encrypted backup and becomes the source itself |
+| Connection drops mid-transfer | The rest is completed from another source or from the backup |
 
 > [!NOTE]
-> Kapanan sekmeler ve kopan bağlantılar ~10 saniye içinde algılanır; oda otomatik olarak toparlanır.
+> Closed tabs and dropped connections are detected within ~10 seconds and the room recovers automatically.
 
-## 🚀 Kurulum
+## 🚀 Setup
 
-Bu repo GitHub üzerinden Cloudflare Pages'e bağlı. **`main` dalına her push'ta site otomatik olarak dağıtılır.** Bulut yedeğinin çalışması için Cloudflare'de bir kez R2 kovası oluşturman yeterli.
+This repository is connected to Cloudflare Pages through GitHub. **Every push to `main` is deployed automatically.** For the cloud backup to work, you only need to create an R2 bucket on Cloudflare once.
 
-### 1. R2 kovasını oluştur
+### 1. Create the R2 bucket
 
-Cloudflare paneli → **R2 Object Storage** → **Create bucket**
+Cloudflare dashboard → **R2 Object Storage** → **Create bucket**
 
-- Bucket name: **`p2p-share-relay`** (bu isim `wrangler.toml` ile aynı olmalı)
-- Konum: Automatic
+- Bucket name: **`p2p-share-relay`** (must match `wrangler.toml`)
+- Location: Automatic
 
-Ardından kovanın **Settings → Object lifecycle rules** bölümünden bir kural ekle: *1 gün sonra nesneleri sil*. Asıl silme işini uygulama yapar; bu kural yalnızca ek güvencedir.
+Then add a rule under the bucket's **Settings → Object lifecycle rules**: *delete objects after 1 day*. The app does the actual cleanup; this rule is just a safety net.
 
-### 2. Proje adını kontrol et
+### 2. Check the project name
 
-`wrangler.toml` içindeki `name` değeri Pages projenin adıyla aynı olmalı:
+The `name` in `wrangler.toml` must match your Pages project name:
 
 ```toml
-name = "p2p-share-files"   # Pages panelindeki proje adın
+name = "p2p-share-files"   # your project name in the Pages dashboard
 ```
 
-### 3. Pages derleme ayarları
+### 3. Pages build settings
 
-Pages projesi → **Settings → Builds & deployments**
+Pages project → **Settings → Builds & deployments**
 
-| Ayar | Değer |
+| Setting | Value |
 | --- | --- |
 | Framework preset | `None` |
-| Build command | *(boş bırak)* |
+| Build command | *(leave empty)* |
 | Build output directory | `public` |
 
-### 4. GitHub'a push et
+### 4. Push to GitHub
 
 ```bash
 git push origin main
 ```
 
-Cloudflare Pages değişikliği görüp otomatik dağıtır. Hepsi bu. 🎉
+Cloudflare Pages picks up the change and deploys it. That's it. 🎉
 
 > [!IMPORTANT]
-> `wrangler.toml` dosyası projenin yapılandırma kaynağıdır. R2 bağlaması ve değişkenler bu dosyadan okunur; Pages panelinden ayrıca bağlama eklemene gerek yok (panelden eklenenler dikkate alınmaz).
+> `wrangler.toml` is the source of truth for the project configuration. The R2 binding and variables are read from this file; there is no need to add bindings in the Pages dashboard (bindings added there are ignored).
 
 > [!TIP]
-> Bulut yedeğini kullanmak istemiyorsan `wrangler.toml` içindeki `[[r2_buckets]]` bloğunu silmen yeterli. Uygulama otomatik olarak saf P2P moduna geçer, R2 kovasına da gerek kalmaz.
+> Don't want the cloud backup? Just delete the `[[r2_buckets]]` block from `wrangler.toml`. The app switches to pure P2P mode automatically and no R2 bucket is needed.
 
-## ⚙️ Ayarlar
+## ⚙️ Configuration
 
-`wrangler.toml` → `[vars]` bölümünden değiştir, push et:
+Edit the `[vars]` section in `wrangler.toml` and push:
 
-| Değişken | Varsayılan | Açıklama |
+| Variable | Default | Description |
 | --- | --- | --- |
-| `RELAY_TTL_MINUTES` | `60` | Son cihaz çıktıktan sonra yedeğin saklanma süresi (dakika, en fazla 1440). Bir yedek her durumda en fazla 24 saat yaşar. |
-| `RELAY_MAX_MB` | `500` | Buluta yedeklenebilecek en büyük paylaşım boyutu. Daha büyük paylaşımlar yalnızca P2P çalışır. |
+| `RELAY_TTL_MINUTES` | `60` | How long the backup is kept after the last device leaves (minutes, max 1440). A backup never lives longer than 24 hours. |
+| `RELAY_MAX_MB` | `500` | Largest share that can be backed up to the cloud. Bigger shares work over P2P only. |
 
 <details>
-<summary><b>🌐 İsteğe bağlı: TURN sunucusu (zor ağlar için)</b></summary>
+<summary><b>🌐 Optional: TURN server (for restrictive networks)</b></summary>
 
 <br>
 
-Bazı kurumsal ağlarda ve mobil operatörlerde doğrudan WebRTC bağlantısı kurulamaz. Bunun için Cloudflare'in TURN hizmetini açabilirsin:
+Some corporate networks and mobile carriers block direct WebRTC connections. You can enable Cloudflare's TURN service for these cases:
 
-1. Cloudflare paneli → **Realtime → TURN Server** → yeni bir anahtar oluştur.
-2. Pages projesi → **Settings → Variables and Secrets** bölümüne iki **secret** ekle:
+1. Cloudflare dashboard → **Realtime → TURN Server** → create a new key.
+2. Pages project → **Settings → Variables and Secrets** → add two **secrets**:
    - `TURN_KEY_ID`
    - `TURN_KEY_API_TOKEN`
-3. Yeniden dağıt (boş bir commit push etmek yeterli).
+3. Redeploy (pushing an empty commit is enough).
 
-TURN olmasa da bağlantı kurulamayan durumlarda bulut yedeği devreye girer.
+Even without TURN, the cloud backup kicks in when a direct connection cannot be established.
 
 </details>
 
 <details>
-<summary><b>🖥️ Kendi PeerServer'ını kullanmak</b></summary>
+<summary><b>🖥️ Using your own PeerServer</b></summary>
 
 <br>
 
-Eşleştirme (signaling) için varsayılan olarak ücretsiz PeerJS sunucusu (`0.peerjs.com`) kullanılır. Dosyalar bu sunucudan geçmez, yalnızca cihazlar birbirini bulur.
+By default, the free PeerJS server (`0.peerjs.com`) is used for signaling. Files never pass through it; it only helps devices find each other.
 
-Kendi sunucunu kullanmak için `public/app.js` içinde:
+To use your own server, edit `public/app.js`:
 
 ```js
-peer: { debug: 1, host: 'peer.ornek.com', port: 443, path: '/', secure: true },
+peer: { debug: 1, host: 'peer.example.com', port: 443, path: '/', secure: true },
 ```
 
-ve `public/_headers` içindeki `connect-src` değerine kendi alan adını ekle.
+and add your domain to `connect-src` in `public/_headers`.
 
 </details>
 
-## 🔐 Güvenlik
+## 🔐 Security
 
-- **P2P aktarım** WebRTC'nin DTLS şifrelemesiyle korunur.
-- **Bulut yedeği** tarayıcıda AES-256-GCM ile şifrelenir. Anahtar URL'nin `#` kısmındadır; tarayıcılar bu kısmı sunucuya göndermez, yani Cloudflare dosyaların içini göremez.
-- Her parça oda kimliğine ve sırasına bağlı şifrelenir; parçalar değiştirilemez ya da yer değiştirilemez.
-- Yedeğe yazma ve silme işlemleri yalnızca paylaşanın tarayıcısındaki gizli anahtarla yapılabilir.
-- Karşı taraftan gelen dosya adları her zaman düz metin olarak gösterilir (XSS koruması).
-- Sıkı bir **Content-Security-Policy** uygulanır; harici betik yüklenmez, kütüphaneler repo içindedir.
+- **P2P transfers** are protected by WebRTC's built-in DTLS encryption.
+- **The cloud backup** is encrypted in the browser with AES-256-GCM. The key is in the `#` part of the URL, which browsers never send to the server, so Cloudflare cannot read your files.
+- Each chunk is bound to its room ID and position, so chunks cannot be tampered with or reordered.
+- Writing to or deleting a backup requires a secret token that only exists in the sender's browser.
+- File names from other peers are always rendered as plain text (XSS protection).
+- A strict **Content-Security-Policy** is applied; no external scripts are loaded and libraries are vendored in the repo.
 
 > [!WARNING]
-> Bağlantıya sahip olan herkes dosyalara erişebilir. Bağlantıyı yalnızca güvendiğin kişilerle paylaş.
+> Anyone with the link can access the files. Only share it with people you trust.
 
-## 📁 Proje yapısı
+## 📁 Project structure
 
 ```
 📦 p2p-share-files
-├── 📂 public/                 → Statik site (Pages çıktı klasörü)
+├── 📂 public/                 → Static site (Pages output directory)
 │   ├── index.html
-│   ├── app.js                 → Oda, P2P ve yedek mantığı
+│   ├── app.js                 → Room, P2P and backup logic
 │   ├── styles.css
-│   ├── _headers               → Güvenlik başlıkları
+│   ├── _headers               → Security headers
 │   └── 📂 vendor/             → PeerJS 1.5.5, qrcode-generator
 ├── 📂 functions/api/          → Cloudflare Pages Functions
-│   ├── relay/[[path]].js      → Şifreli geçici yedek API'si (R2)
-│   └── turn.js                → İsteğe bağlı TURN kimlik bilgileri
-└── wrangler.toml              → Pages yapılandırması
+│   ├── relay/[[path]].js      → Encrypted temporary backup API (R2)
+│   └── turn.js                → Optional TURN credentials
+└── wrangler.toml              → Pages configuration
 ```
 
 <details>
-<summary><b>💻 Yerel geliştirme</b></summary>
+<summary><b>💻 Local development</b></summary>
 
 <br>
 
@@ -219,19 +219,19 @@ npm install
 npm run dev
 ```
 
-Site `http://localhost:8788` adresinde açılır; R2 yerelde simüle edilir, Cloudflare hesabı gerekmez.
+The site runs at `http://localhost:8788`. R2 is simulated locally, so no Cloudflare account is needed.
 
 </details>
 
-## 📝 Notlar
+## 📝 Notes
 
-- Alınan dosyalar tarayıcı belleğinde tutulur. Birkaç GB'lık dosyalarda cihazın belleği sınır olabilir.
-- Yedek API'si herkese açıktır ama oda kimlikleri tahmin edilemez, boyut ve süre sınırlıdır. Kötüye kullanım görürsen `RELAY_MAX_MB` değerini düşür.
+- Received files are kept in browser memory. For multi-gigabyte files, the device's memory may be the limit.
+- The backup API is public, but room IDs are unguessable and size and lifetime are capped. If you notice abuse, lower `RELAY_MAX_MB`.
 
-## 📄 Lisans
+## 📄 License
 
 MIT
 
 <div align="center">
-<sub>WebRTC ile cihazdan cihaza · Cloudflare Pages üzerinde çalışır</sub>
+<sub>Device to device over WebRTC · Runs on Cloudflare Pages</sub>
 </div>
