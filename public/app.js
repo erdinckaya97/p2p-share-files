@@ -50,12 +50,15 @@ const I18N = {
         title: 'Dosyaları anında paylaş',
         subtitle: 'Sunucuya yüklemeden, doğrudan cihazdan cihaza. Bağlantıyı gönder, gerisini tarayıcı halletsin.',
         dropTitle: 'Dosyaları buraya sürükle',
-        dropHint: 'tıkla ya da Ctrl/⌘+V ile dosya/metin yapıştır — her tür dosya, istediğin kadar',
+        dropHint: 'tıkla ya da Ctrl/⌘+V ile dosya/kod/metin yapıştır — her tür dosya, istediğin kadar',
         pasted: ({ n }) => `${n} dosya yapıştırıldı`,
         textPasted: 'Metin eklendi',
+        codePasted: ({ lang }) => `${lang} kodu eklendi`,
         textItem: 'Metin',
         nTexts: ({ n }) => `${n} metin`,
+        lines: ({ n }) => `${n} satır`,
         chars: ({ n }) => `${n} karakter`,
+        downloadAs: ({ ext }) => `.${ext} olarak indir`,
         textCopied: 'Metin kopyalandı',
         textCopyFailed: 'Metin kopyalanamadı',
         chooseFiles: 'Dosya seç',
@@ -125,12 +128,15 @@ const I18N = {
         title: 'Share files instantly',
         subtitle: 'Device to device, without uploading to a server. Send the link and let the browser do the rest.',
         dropTitle: 'Drop files here',
-        dropHint: 'click to browse or paste files/text with Ctrl/⌘+V — any type, as many as you like',
+        dropHint: 'click to browse or paste files/code/text with Ctrl/⌘+V — any type, as many as you like',
         pasted: ({ n }) => `${n} file${n === 1 ? '' : 's'} pasted`,
         textPasted: 'Text added',
+        codePasted: ({ lang }) => `${lang} code added`,
         textItem: 'Text',
         nTexts: ({ n }) => `${n} text${n === 1 ? '' : 's'}`,
+        lines: ({ n }) => `${n} line${n === 1 ? '' : 's'}`,
         chars: ({ n }) => `${n} char${n === 1 ? '' : 's'}`,
+        downloadAs: ({ ext }) => `Download as .${ext}`,
         textCopied: 'Text copied',
         textCopyFailed: 'Could not copy text',
         chooseFiles: 'Choose files',
@@ -340,12 +346,364 @@ const ICONS = [
     [/^(ttf|otf|woff2?)$/, 'fas fa-font'],
 ];
 
-const TEXT_MIME = 'text/plain;p2ps=text';
+const TEXT_MIME_PREFIX = 'text/plain;p2ps=text';
 const TEXT_PREVIEW_MAX = 512 * 1024;
-const isTextShare = (file) => file.type === TEXT_MIME;
+const CODE_HIGHLIGHT_MAX = 64 * 1024;
+
+const CODE_LANGS = {
+    php:        { label: 'PHP',        ext: 'php',   icon: 'fab fa-php' },
+    python:     { label: 'Python',     ext: 'py',    icon: 'fab fa-python' },
+    html:       { label: 'HTML',       ext: 'html',  icon: 'fab fa-html5' },
+    css:        { label: 'CSS',        ext: 'css',   icon: 'fab fa-css3-alt' },
+    typescript: { label: 'TypeScript', ext: 'ts',    icon: 'fab fa-js' },
+    javascript: { label: 'JavaScript', ext: 'js',    icon: 'fab fa-js' },
+    rust:       { label: 'Rust',       ext: 'rs',    icon: 'fab fa-rust' },
+    go:         { label: 'Go',         ext: 'go',    icon: 'fas fa-file-code' },
+    java:       { label: 'Java',       ext: 'java',  icon: 'fab fa-java' },
+    swift:      { label: 'Swift',      ext: 'swift', icon: 'fab fa-swift' },
+    cpp:        { label: 'C/C++',      ext: 'cpp',   icon: 'fas fa-file-code' },
+    csharp:     { label: 'C#',         ext: 'cs',    icon: 'fas fa-file-code' },
+    sql:        { label: 'SQL',        ext: 'sql',   icon: 'fas fa-database' },
+    json:       { label: 'JSON',       ext: 'json',  icon: 'fas fa-file-code' },
+    bash:       { label: 'Shell',      ext: 'sh',    icon: 'fas fa-terminal' },
+    yaml:       { label: 'YAML',       ext: 'yml',   icon: 'fas fa-file-code' },
+};
+
+const CODE_KEYWORDS = {
+    php: new Set(['abstract', 'and', 'array', 'as', 'break', 'callable', 'case', 'catch', 'class', 'clone', 'const', 'continue', 'declare', 'default', 'do', 'echo', 'else', 'elseif', 'empty', 'enddeclare', 'endfor', 'endforeach', 'endif', 'endswitch', 'endwhile', 'enum', 'extends', 'final', 'finally', 'fn', 'for', 'foreach', 'function', 'global', 'goto', 'if', 'implements', 'include', 'include_once', 'instanceof', 'interface', 'isset', 'list', 'match', 'namespace', 'new', 'or', 'print', 'private', 'protected', 'public', 'readonly', 'require', 'require_once', 'return', 'static', 'switch', 'throw', 'trait', 'try', 'unset', 'use', 'var', 'while', 'yield', 'true', 'false', 'null']),
+    python: new Set(['False', 'None', 'True', 'and', 'as', 'assert', 'async', 'await', 'break', 'case', 'class', 'continue', 'def', 'del', 'elif', 'else', 'except', 'finally', 'for', 'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 'match', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield']),
+    javascript: new Set(['async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete', 'do', 'else', 'export', 'extends', 'false', 'finally', 'for', 'from', 'function', 'if', 'import', 'in', 'instanceof', 'let', 'new', 'null', 'of', 'return', 'static', 'super', 'switch', 'this', 'throw', 'true', 'try', 'typeof', 'undefined', 'var', 'void', 'while', 'with', 'yield']),
+    typescript: new Set(['abstract', 'any', 'as', 'async', 'await', 'boolean', 'break', 'case', 'catch', 'class', 'const', 'continue', 'declare', 'default', 'delete', 'do', 'else', 'enum', 'export', 'extends', 'false', 'finally', 'for', 'from', 'function', 'get', 'if', 'implements', 'import', 'in', 'infer', 'instanceof', 'interface', 'is', 'keyof', 'let', 'module', 'namespace', 'never', 'new', 'null', 'number', 'object', 'of', 'override', 'private', 'protected', 'public', 'readonly', 'return', 'satisfies', 'set', 'static', 'string', 'super', 'switch', 'symbol', 'this', 'throw', 'true', 'try', 'type', 'typeof', 'undefined', 'unique', 'unknown', 'var', 'void', 'while', 'yield']),
+    rust: new Set(['as', 'async', 'await', 'break', 'const', 'continue', 'crate', 'dyn', 'else', 'enum', 'extern', 'false', 'fn', 'for', 'if', 'impl', 'in', 'let', 'loop', 'match', 'mod', 'move', 'mut', 'pub', 'ref', 'return', 'self', 'Self', 'static', 'struct', 'super', 'trait', 'true', 'type', 'unsafe', 'use', 'where', 'while']),
+    go: new Set(['break', 'case', 'chan', 'const', 'continue', 'default', 'defer', 'else', 'fallthrough', 'for', 'func', 'go', 'goto', 'if', 'import', 'interface', 'map', 'package', 'range', 'return', 'select', 'struct', 'switch', 'type', 'var', 'true', 'false', 'nil']),
+    java: new Set(['abstract', 'assert', 'boolean', 'break', 'byte', 'case', 'catch', 'char', 'class', 'const', 'continue', 'default', 'do', 'double', 'else', 'enum', 'extends', 'final', 'finally', 'float', 'for', 'if', 'implements', 'import', 'instanceof', 'int', 'interface', 'long', 'native', 'new', 'null', 'package', 'private', 'protected', 'public', 'return', 'short', 'static', 'strictfp', 'super', 'switch', 'synchronized', 'this', 'throw', 'throws', 'transient', 'true', 'false', 'try', 'var', 'void', 'volatile', 'while']),
+    swift: new Set(['actor', 'as', 'async', 'await', 'break', 'case', 'catch', 'class', 'continue', 'default', 'defer', 'deinit', 'do', 'else', 'enum', 'extension', 'fallthrough', 'false', 'fileprivate', 'for', 'func', 'guard', 'if', 'import', 'in', 'init', 'inout', 'internal', 'is', 'let', 'nil', 'open', 'operator', 'private', 'protocol', 'public', 'repeat', 'rethrows', 'return', 'self', 'Self', 'some', 'static', 'struct', 'subscript', 'super', 'switch', 'throw', 'throws', 'true', 'try', 'typealias', 'var', 'where', 'while']),
+    cpp: new Set(['alignas', 'alignof', 'auto', 'bool', 'break', 'case', 'catch', 'char', 'class', 'const', 'constexpr', 'continue', 'default', 'delete', 'do', 'double', 'else', 'enum', 'explicit', 'export', 'extern', 'false', 'float', 'for', 'friend', 'goto', 'if', 'inline', 'int', 'long', 'mutable', 'namespace', 'new', 'noexcept', 'nullptr', 'operator', 'private', 'protected', 'public', 'register', 'return', 'short', 'signed', 'sizeof', 'static', 'struct', 'switch', 'template', 'this', 'throw', 'true', 'try', 'typedef', 'typename', 'union', 'unsigned', 'using', 'virtual', 'void', 'volatile', 'while']),
+    csharp: new Set(['abstract', 'as', 'async', 'await', 'base', 'bool', 'break', 'byte', 'case', 'catch', 'char', 'checked', 'class', 'const', 'continue', 'decimal', 'default', 'delegate', 'do', 'double', 'else', 'enum', 'event', 'explicit', 'extern', 'false', 'finally', 'fixed', 'float', 'for', 'foreach', 'goto', 'if', 'implicit', 'in', 'int', 'interface', 'internal', 'is', 'lock', 'long', 'namespace', 'new', 'null', 'object', 'operator', 'out', 'override', 'params', 'private', 'protected', 'public', 'readonly', 'record', 'ref', 'return', 'sbyte', 'sealed', 'short', 'sizeof', 'static', 'string', 'struct', 'switch', 'this', 'throw', 'true', 'try', 'typeof', 'uint', 'ulong', 'unchecked', 'unsafe', 'ushort', 'using', 'var', 'virtual', 'void', 'volatile', 'while']),
+    sql: new Set(['SELECT', 'FROM', 'WHERE', 'INSERT', 'INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE', 'CREATE', 'TABLE', 'INDEX', 'VIEW', 'ALTER', 'DROP', 'JOIN', 'INNER', 'LEFT', 'RIGHT', 'FULL', 'OUTER', 'ON', 'AS', 'AND', 'OR', 'NOT', 'IN', 'IS', 'NULL', 'LIKE', 'BETWEEN', 'ORDER', 'BY', 'GROUP', 'HAVING', 'LIMIT', 'OFFSET', 'DISTINCT', 'UNION', 'ALL', 'CASE', 'WHEN', 'THEN', 'ELSE', 'END', 'PRIMARY', 'KEY', 'FOREIGN', 'REFERENCES', 'DEFAULT', 'UNIQUE', 'CHECK', 'DESC', 'ASC', 'EXISTS', 'COUNT', 'SUM', 'AVG', 'MIN', 'MAX']),
+    bash: new Set(['if', 'then', 'else', 'elif', 'fi', 'for', 'in', 'do', 'done', 'while', 'until', 'case', 'esac', 'function', 'return', 'local', 'export', 'readonly', 'declare', 'unset', 'shift', 'exit', 'break', 'continue', 'true', 'false', 'echo', 'cd', 'sudo', 'git', 'npm', 'npx', 'yarn', 'pnpm', 'docker', 'kubectl', 'curl', 'wget', 'brew', 'apt', 'pip', 'pip3', 'cargo', 'wrangler', 'mkdir', 'rm', 'cp', 'mv', 'ls', 'cat', 'grep', 'awk', 'sed', 'chmod', 'ssh', 'tar']),
+};
+
+const isTextShare = (file) => file.type === TEXT_MIME_PREFIX || file.type.startsWith(`${TEXT_MIME_PREFIX};`);
+
+function textShareLang(file) {
+    if (!isTextShare(file)) return null;
+    const match = file.type.match(/(?:^|;)lang=([a-z0-9]+)(?:;|$)/);
+    return match && CODE_LANGS[match[1]] ? match[1] : null;
+}
+
+function textShareExt(file) {
+    const codeLang = textShareLang(file);
+    return codeLang ? CODE_LANGS[codeLang].ext : 'txt';
+}
+
+function textShareTitle(file) {
+    const codeLang = textShareLang(file);
+    return codeLang ? CODE_LANGS[codeLang].label : t('textItem');
+}
+
+function textMetrics(text, size) {
+    const lineCount = text.split('\n').length;
+    const parts = [];
+    if (lineCount > 1) parts.push(t('lines', { n: lineCount }));
+    parts.push(t('chars', { n: text.length }));
+    if (size != null) parts.push(formatBytes(size));
+    return parts.join(' · ');
+}
+
+function detectCodeLang(text) {
+    const s = text.trim();
+    if (!s || s.length < 4) return null;
+
+    if ((s[0] === '{' && s[s.length - 1] === '}') || (s[0] === '[' && s[s.length - 1] === ']')) {
+        try {
+            const parsed = JSON.parse(s);
+            if (parsed && typeof parsed === 'object') return 'json';
+        } catch { /* not json */ }
+    }
+
+    if (/<\?(php|=)/i.test(s)) return 'php';
+    if (/^<!DOCTYPE\s+html\b/i.test(s)) return 'html';
+    const shebang = s.match(/^#!\s*[^\n]+/);
+    if (shebang) {
+        if (/python/i.test(shebang[0])) return 'python';
+        if (/php/i.test(shebang[0])) return 'php';
+        if (/(node|deno|bun)/i.test(shebang[0])) return 'javascript';
+        if (/(ba|z|da)?sh\b/i.test(shebang[0])) return 'bash';
+    }
+
+    const scores = {};
+    const add = (id, pts) => { scores[id] = (scores[id] || 0) + pts; };
+    const hit = (re, id, pts) => { if (re.test(s)) add(id, pts); };
+
+    // PHP
+    hit(/\$[a-zA-Z_]\w*\s*=/, 'php', 3);
+    hit(/\$[a-zA-Z_]\w*->\w+/, 'php', 4);
+    hit(/\bfunction\s+\w+\s*\([^)]*\$[a-zA-Z_]/, 'php', 5);
+    hit(/\b(echo\s+['"$]|foreach\s*\([^)]+\s+as\s+\$|__construct\b|::class\b|array\s*\()/, 'php', 4);
+    hit(/^\s*(namespace|use)\s+[A-Z][\w\\]+;/m, 'php', 4);
+    hit(/=>\s*['"$\[\d]/, 'php', 2);
+
+    // Python
+    hit(/^\s*(async\s+)?def\s+\w+\s*\([^)]*\)\s*(->\s*[^:]+)?\s*:/m, 'python', 6);
+    hit(/^\s*class\s+\w+(\([^)]*\))?\s*:/m, 'python', 5);
+    hit(/^\s*from\s+[\w.]+\s+import\s+/m, 'python', 5);
+    hit(/^\s*import\s+[\w., ]+\s*$/m, 'python', 3);
+    hit(/^\s*(elif\b[^:]*:|except\b[^:]*:|with\s+.+\s+as\s+\w+:)/m, 'python', 5);
+    hit(/^\s*(for\s+\w+\s+in\s+.+:|while\s+.+:)\s*$/m, 'python', 3);
+    hit(/\bself\.\w+/, 'python', 4);
+    hit(/\b(print|len|range|enumerate|isinstance)\s*\(/, 'python', 2);
+    hit(/__name__\s*==\s*['"]__main__['"]/, 'python', 6);
+    hit(/^\s*@\w+(\([^)]*\))?\s*$/m, 'python', 2);
+    if (/[{};]/.test(s) && /\b(const|let|var|function|public|fn)\b/.test(s)) add('python', -4);
+
+    // Rust
+    hit(/\b(pub\s+)?(async\s+)?fn\s+\w+\s*(<[^>]+>)?\s*\([^)]*\)\s*(->\s*[^{]+)?\s*\{/, 'rust', 6);
+    hit(/\blet\s+mut\s+\w+/, 'rust', 5);
+    hit(/\b(impl\b|pub\s+(struct|enum|trait|mod|use)\b|match\s+[^{]+\{)/, 'rust', 5);
+    hit(/\b(println!|eprintln!|format!|vec!|panic!|assert_eq!)/, 'rust', 5);
+    hit(/#\[(derive|cfg|allow|test)\b/, 'rust', 5);
+    hit(/\b(Option<|Result<|Vec<|Box<|&mut\b|&str\b|::new\(\)|\.unwrap\(\))/, 'rust', 3);
+    hit(/^\s*use\s+[\w:]+(::\{[^}]+\})?;/m, 'rust', 4);
+
+    // HTML
+    const htmlCloseTags = (s.match(/<\/(html|head|body|div|span|section|article|header|footer|main|nav|form|table|thead|tbody|tr|td|th|ul|ol|li|script|style|button|a|p|h[1-6]|label|select|option|dialog)\s*>/gi) || []).length;
+    if (htmlCloseTags >= 1) add('html', Math.min(8, htmlCloseTags * 3));
+    hit(/<(html|head|body|div|span|section|header|footer|main|nav|form|input|button|img|link|meta|script|style|table|ul|li|h[1-6])\b[^>]*>/i, 'html', 3);
+    hit(/\b(class|href|src|id|data-[\w-]+)=["'][^"']*["']/, 'html', 2);
+    if (/\b(import\s+.+\s+from\s+['"]|export\s+(default\s+)?function|className=)/.test(s)) add('html', -6);
+
+    // CSS
+    const cssProps = (s.match(/\b(display|flex-direction|justify-content|align-items|background(-color|-image)?|color|border(-radius|-color)?|font-(size|family|weight)|grid-template-\w+|margin(-\w+)?|padding(-\w+)?|position|z-index|box-sizing|transition|transform|opacity|width|height|max-width|min-height|gap|overflow)\s*:\s*[^;{}]+;/gi) || []).length;
+    if (cssProps >= 2) add('css', Math.min(9, cssProps * 2 + 2));
+    else if (cssProps === 1 && /\{[^}]*\}/.test(s)) add('css', 3);
+    hit(/@(media|keyframes|import|supports|layer|font-face)\b/, 'css', 5);
+    hit(/(:root|::(before|after)|:(hover|focus|active|nth-child))\b/, 'css', 3);
+    hit(/var\(--[\w-]+\)|--[\w-]+\s*:/, 'css', 3);
+    if (/\b(const|let|var|function|return|import\s+\w|class\s+\w+\s*\{)/.test(s)) add('css', -6);
+
+    // JavaScript & TypeScript
+    let jsPts = 0;
+    if (/\b(const|let)\s+[\w\{\[\s,]+\s*=/.test(s)) jsPts += 3;
+    if (/=>\s*(\{|\(|[a-zA-Z0-9_'"`])/.test(s)) jsPts += 3;
+    if (/\b(document\.(querySelector|getElementById|createElement)|window\.addEventListener|console\.(log|warn|error)|localStorage\.|addEventListener\()/.test(s)) jsPts += 4;
+    if (/\b(import\s+.+\s+from\s+['"]|export\s+(default\s+)?(function|const|class|async)|module\.exports|require\(['"])/.test(s)) jsPts += 4;
+    if (/\b(async\s+)?function\s+\w*\s*\([^)]*\)\s*\{/.test(s)) jsPts += 3;
+    if (/===|!==/.test(s)) jsPts += 2;
+    if (/\b(await\s+\w+|new\s+Promise\(|JSON\.(parse|stringify)\()/.test(s)) jsPts += 2;
+    if (jsPts) add('javascript', jsPts);
+
+    let tsPts = 0;
+    if (/\b(interface\s+\w+\s*(extends\s+\w+\s*)?\{|type\s+\w+(<[^>]+>)?\s*=|enum\s+\w+\s*\{)/.test(s)) tsPts += 5;
+    if (/:\s*(string|number|boolean|void|any|unknown|never|Record<|Promise<|Array<|Partial<|Readonly<)\b/.test(s)) tsPts += 4;
+    if (/\b(readonly\s+\w+|as\s+const\b|implements\s+\w+|keyof\s+\w+|satisfies\s+\w+)/.test(s)) tsPts += 3;
+    if (tsPts > 0) add('typescript', tsPts + Math.min(jsPts, 6));
+
+    // Go
+    hit(/^\s*package\s+[a-z]\w*\s*$/m, 'go', 5);
+    hit(/\bfunc\s+(\([^)]+\)\s*)?\w+\s*\([^)]*\)/, 'go', 5);
+    hit(/\b(fmt\.(Print|Println|Printf|Sprintf|Errorf)|if\s+err\s*!=\s*nil|defer\s+\w+|chan\s+\w+)/, 'go', 5);
+    hit(/\w+\s*:=\s*\S/, 'go', 3);
+
+    // Java
+    hit(/^\s*package\s+[\w.]+;/m, 'java', 5);
+    hit(/\bpublic\s+(static\s+)?(class|interface|void|final)\b/, 'java', 5);
+    hit(/\bSystem\.out\.print(ln)?\(/, 'java', 6);
+    hit(/\b(ArrayList<|HashMap<|String\[\]|@Override\b)/, 'java', 4);
+
+    // Swift
+    hit(/\bimport\s+(Foundation|SwiftUI|UIKit|Combine)\b/, 'swift', 6);
+    hit(/\bfunc\s+\w+\s*\([^)]*\)\s*(async\s+)?(throws\s+)?(->\s*[\w\[\]?]+)?\s*\{/, 'swift', 5);
+    hit(/\b(guard\s+let|if\s+let|@State\b|@Published\b|@Observable\b|struct\s+\w+\s*:\s*View)\b/, 'swift', 5);
+
+    // C / C++
+    hit(/^\s*#include\s*[<"][\w./]+[>"]/m, 'cpp', 7);
+    hit(/\b(std::\w+|cout\s*<<|cin\s*>>|printf\s*\(|malloc\s*\(|nullptr\b)/, 'cpp', 5);
+    hit(/\bint\s+main\s*\(/, 'cpp', 5);
+
+    // C#
+    hit(/^\s*using\s+System(\.[\w.]+)?;\s*$/m, 'csharp', 6);
+    hit(/\b(Console\.Write(Line)?\(|async\s+Task\b|IEnumerable<|\{\s*get;\s*set;\s*\})/, 'csharp', 5);
+    hit(/^\s*namespace\s+[\w.]+\s*[;{]/m, 'csharp', 3);
+
+    // SQL
+    if (/\bSELECT\b[\s\S]+\bFROM\b/i.test(s)) add('sql', 5);
+    hit(/\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(TABLE|INDEX|VIEW)|ALTER\s+TABLE|DROP\s+TABLE)\b/i, 'sql', 6);
+    hit(/\b((INNER|LEFT|RIGHT|FULL)\s+JOIN|GROUP\s+BY|ORDER\s+BY|HAVING|PRIMARY\s+KEY|FOREIGN\s+KEY)\b/i, 'sql', 3);
+
+    // Bash / Shell
+    const shellCmds = (s.match(/^\s*(sudo\s+)?(npm|npx|yarn|pnpm|git|docker|kubectl|curl|wget|brew|apt(-get)?|pip3?|cargo|wrangler|chmod|chown|mkdir|rm|cp|mv|ls|cd|grep|awk|sed|ssh|scp|tar|echo|export)\s+/gm) || []).length;
+    if (shellCmds >= 1) add('bash', Math.min(8, shellCmds * 3 + 1));
+    hit(/^\s*(if\s+\[\[?|for\s+\w+\s+in\s+|fi\s*$|done\s*$|esac\s*$)/m, 'bash', 4);
+    hit(/\|\s*(grep|awk|sed|jq|sort|head|tail|xargs|wc)\b/, 'bash', 3);
+
+    // YAML
+    const lines = s.split('\n');
+    if (lines.length >= 2 && !/[{};]/.test(s)) {
+        const kvLines = lines.filter((l) => /^\s*[a-z_][a-z0-9_.-]*:\s*(\S.*)?$/.test(l)).length;
+        const indented = lines.some((l) => /^(  |\t)+([a-z_][a-z0-9_.-]*:|-\s+\S)/.test(l));
+        if (s.startsWith('---\n') || (kvLines >= 2 && indented)) add('yaml', 5);
+    }
+
+    let best = null;
+    let bestScore = 3;
+    for (const [id, score] of Object.entries(scores)) {
+        if (score > bestScore) {
+            bestScore = score;
+            best = id;
+        }
+    }
+    return best;
+}
+
+function appendTokens(frag, text, regex, classify) {
+    let last = 0;
+    for (const m of text.matchAll(regex)) {
+        if (m.index > last) frag.append(text.slice(last, m.index));
+        const cls = classify(m, text);
+        if (cls) frag.append(h('span', { class: cls, text: m[0] }));
+        else frag.append(m[0]);
+        last = m.index + m[0].length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+}
+
+function highlightCode(code, codeLang) {
+    const frag = document.createDocumentFragment();
+    if (codeLang === 'html') {
+        const re = /<!--[\s\S]*?-->|<!DOCTYPE[^>]*>|<\/?[a-zA-Z][\w:-]*(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi;
+        let last = 0;
+        for (const m of code.matchAll(re)) {
+            if (m.index > last) frag.append(code.slice(last, m.index));
+            const tok = m[0];
+            if (tok.startsWith('<!--')) {
+                frag.append(h('span', { class: 'tok-com', text: tok }));
+            } else if (/^<!DOCTYPE/i.test(tok)) {
+                frag.append(h('span', { class: 'tok-tag', text: tok }));
+            } else {
+                const tagMatch = tok.match(/^(<\/?)([a-zA-Z][\w:-]*)/);
+                if (tagMatch) {
+                    frag.append(tagMatch[1], h('span', { class: 'tok-tag', text: tagMatch[2] }));
+                    appendTokens(
+                        frag,
+                        tok.slice(tagMatch[0].length),
+                        /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b[a-zA-Z_:][\w:.-]*(?=\s*=)/g,
+                        (im) => (im[0][0] === '"' || im[0][0] === "'" ? 'tok-str' : 'tok-attr'),
+                    );
+                } else {
+                    frag.append(tok);
+                }
+            }
+            last = m.index + tok.length;
+        }
+        if (last < code.length) frag.append(code.slice(last));
+        return frag;
+    }
+
+    if (codeLang === 'css') {
+        appendTokens(
+            frag,
+            code,
+            /\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|@[a-zA-Z-]+|--[\w-]+|[a-zA-Z-]+(?=\s*:)|#[0-9a-fA-F]{3,8}\b|\b\d+(?:\.\d+)?(?:px|rem|em|vh|vw|%|s|ms|deg|fr)?\b|[.#][a-zA-Z_][\w-]*|::?[a-zA-Z-]+/g,
+            (m) => {
+                const tok = m[0];
+                if (tok.startsWith('/*')) return 'tok-com';
+                if (tok[0] === '"' || tok[0] === "'") return 'tok-str';
+                if (tok[0] === '@') return 'tok-kw';
+                if (tok.startsWith('--')) return 'tok-attr';
+                if (tok[0] === '#' && /^#[0-9a-fA-F]{3,8}$/.test(tok)) return 'tok-num';
+                if (/^\d/.test(tok)) return 'tok-num';
+                if (tok[0] === '.' || tok[0] === '#' || tok[0] === ':') return 'tok-tag';
+                return 'tok-attr';
+            },
+        );
+        return frag;
+    }
+
+    if (codeLang === 'json') {
+        appendTokens(
+            frag,
+            code,
+            /"(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*"|\b(?:true|false|null)\b|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b/g,
+            (m, src) => {
+                const tok = m[0];
+                if (tok[0] === '"') return /^\s*:/.test(src.slice(m.index + tok.length)) ? 'tok-attr' : 'tok-str';
+                if (tok === 'true' || tok === 'false' || tok === 'null') return 'tok-kw';
+                return 'tok-num';
+            },
+        );
+        return frag;
+    }
+
+    if (codeLang === 'yaml') {
+        appendTokens(
+            frag,
+            code,
+            /#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b[a-zA-Z_][\w.-]*(?=\s*:)|\b(?:true|false|null|yes|no)\b|\b\d+(?:\.\d+)?\b/gm,
+            (m) => {
+                const tok = m[0];
+                if (tok[0] === '#') return 'tok-com';
+                if (tok[0] === '"' || tok[0] === "'") return 'tok-str';
+                if (/^(true|false|null|yes|no)$/.test(tok)) return 'tok-kw';
+                if (/^\d/.test(tok)) return 'tok-num';
+                return 'tok-attr';
+            },
+        );
+        return frag;
+    }
+
+    if (codeLang === 'sql') {
+        appendTokens(
+            frag,
+            code,
+            /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|\b\d+(?:\.\d+)?\b|\b[a-zA-Z_]\w*\b/g,
+            (m) => {
+                const tok = m[0];
+                if (tok.startsWith('--') || tok.startsWith('/*')) return 'tok-com';
+                if (tok[0] === "'" || tok[0] === '"') return 'tok-str';
+                if (/^\d/.test(tok)) return 'tok-num';
+                return CODE_KEYWORDS.sql.has(tok.toUpperCase()) ? 'tok-kw' : null;
+            },
+        );
+        return frag;
+    }
+
+    const kw = CODE_KEYWORDS[codeLang] || new Set();
+    const hashComments = codeLang === 'python' || codeLang === 'bash' || codeLang === 'php';
+    const re = hashComments
+        ? /\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*|"""[\s\S]*?"""|'''[\s\S]*?'''|`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|<\?php|<\?=|\?>|@[a-zA-Z_]\w*|\$[a-zA-Z_]\w*|\b0x[0-9a-fA-F_]+\b|\b\d[\d_]*(?:\.[\d_]+)?\b|\b[a-zA-Z_]\w*\b/g
+        : /\/\/[^\n]*|\/\*[\s\S]*?\*\/|`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#\[[^\]]+\]|#\s*include\b|@[a-zA-Z_]\w*|\b[a-z_]\w*!|\b0x[0-9a-fA-F_]+\b|\b\d[\d_]*(?:\.[\d_]+)?\b|\b[a-zA-Z_]\w*\b/g;
+
+    appendTokens(frag, code, re, (m, src) => {
+        const tok = m[0];
+        if (tok.startsWith('//') || tok.startsWith('/*') || (hashComments && tok[0] === '#')) return 'tok-com';
+        if (tok[0] === '"' || tok[0] === "'" || tok[0] === '`') return 'tok-str';
+        if (tok.startsWith('<?') || tok === '?>' || tok.startsWith('#[') || tok.startsWith('#') || tok[0] === '@' || tok.endsWith('!')) return 'tok-tag';
+        if (tok[0] === '$') return 'tok-attr';
+        if (/^\d/.test(tok)) return 'tok-num';
+        if (kw.has(tok)) return 'tok-kw';
+        if (/^\s*\(/.test(src.slice(m.index + tok.length))) return 'tok-fn';
+        return null;
+    });
+    return frag;
+}
+
+function renderTextPreview(box, text, codeLang) {
+    const truncated = text.length > TEXT_PREVIEW_MAX;
+    const display = truncated ? `${text.slice(0, TEXT_PREVIEW_MAX)}\n…` : text;
+    box.classList.toggle('code-preview', Boolean(codeLang));
+    if (codeLang && display.length <= CODE_HIGHLIGHT_MAX) {
+        box.replaceChildren(highlightCode(display, codeLang));
+    } else {
+        box.textContent = display;
+    }
+}
 
 function iconClass(file) {
-    if (isTextShare(file)) return 'fas fa-align-left';
+    if (isTextShare(file)) {
+        const codeLang = textShareLang(file);
+        return codeLang ? CODE_LANGS[codeLang].icon : 'fas fa-align-left';
+    }
     if (file.type.startsWith('image/')) return 'fas fa-image';
     const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
     const match = ICONS.find(([re]) => re.test(ext));
@@ -1379,17 +1737,21 @@ function renderFiles() {
 
 function buildRow(file) {
     const thumb = h('div', { class: 'file-thumb' }, icon(iconClass(file)));
-    const title = h('div', { class: 'file-name', title: isTextShare(file) ? '' : file.name, text: isTextShare(file) ? t('textItem') : file.name });
     const meta = h('div', { class: 'file-meta' });
     const fill = h('div', { class: 'fill' });
-    const btn = h('button', { class: `icon-btn${isTextShare(file) ? '' : ' primary'}`, type: 'button' }, icon('fas fa-download'));
-    btn.addEventListener('click', () => downloadFile(file));
-    if (S.originLocal) btn.classList.add('hidden');
 
     if (isTextShare(file)) {
+        const codeLang = textShareLang(file);
+        const ext = textShareExt(file);
+        const titleText = h('span', { text: textShareTitle(file) });
+        const title = h('div', { class: 'file-name file-name-code' }, titleText,
+            codeLang ? h('span', { class: 'lang-pill', text: `.${ext}` }) : null);
         const copyLabel = h('span', { text: t('copy') });
         const copyBtn = h('button', { class: 'btn btn-primary btn-sm', type: 'button' }, icon('fas fa-copy'), copyLabel);
         copyBtn.addEventListener('click', () => copyText(file));
+        const btn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, icon('fas fa-download'), h('span', { text: `.${ext}` }));
+        btn.addEventListener('click', () => downloadFile(file));
+        if (S.originLocal) btn.classList.add('hidden');
         const textBox = h('pre', { class: 'text-preview hidden' });
         const row = h(
             'div',
@@ -1403,11 +1765,15 @@ function buildRow(file) {
             ),
             textBox,
         );
-        file.ui = { row, thumb, title, meta, fill, btn, copyBtn, copyLabel, textBox };
+        file.ui = { row, thumb, titleText, meta, fill, btn, copyBtn, copyLabel, textBox, renderedText: false };
         file.dirty = true;
         return row;
     }
 
+    const title = h('div', { class: 'file-name', title: file.name, text: file.name });
+    const btn = h('button', { class: 'icon-btn primary', type: 'button' }, icon('fas fa-download'));
+    btn.addEventListener('click', () => downloadFile(file));
+    if (S.originLocal) btn.classList.add('hidden');
     const row = h(
         'div',
         { class: 'file-row' },
@@ -1428,10 +1794,15 @@ function updateRow(file, index) {
     ui.fill.style.width = `${(pct * 100).toFixed(1)}%`;
     ui.row.classList.toggle('done', Boolean(file.blob));
     ui.btn.disabled = !file.blob;
-    ui.btn.title = t('download');
-    ui.btn.setAttribute('aria-label', t('download'));
 
-    const sizeLabel = isTextShare(file) && file.charCount !== null ? t('chars', { n: file.charCount }) : formatBytes(file.size);
+    const isText = isTextShare(file);
+    const dlLabel = isText ? t('downloadAs', { ext: textShareExt(file) }) : t('download');
+    ui.btn.title = dlLabel;
+    ui.btn.setAttribute('aria-label', dlLabel);
+
+    const sizeLabel = isText && file.text !== null
+        ? textMetrics(file.text)
+        : formatBytes(file.size);
     let state;
     if (S.originLocal) state = sizeLabel;
     else if (file.blob) state = `${sizeLabel} · ${t('ready')}`;
@@ -1439,14 +1810,15 @@ function updateRow(file, index) {
     else state = `${formatBytes(file.size)} · ${t('waiting')}`;
     ui.meta.textContent = state;
 
-    if (isTextShare(file)) {
-        ui.title.textContent = t('textItem');
+    if (isText) {
+        const codeLang = textShareLang(file);
+        ui.titleText.textContent = textShareTitle(file);
         ui.copyBtn.disabled = !file.blob;
         ui.copyLabel.textContent = t('copy');
         if (file.blob) {
-            if (file.text !== null) {
-                const truncated = file.text.length > TEXT_PREVIEW_MAX;
-                ui.textBox.textContent = truncated ? `${file.text.slice(0, TEXT_PREVIEW_MAX)}\n…` : file.text;
+            if (file.text !== null && !ui.renderedText) {
+                ui.renderedText = true;
+                renderTextPreview(ui.textBox, file.text, codeLang);
                 ui.textBox.classList.remove('hidden');
             } else if (!file.textLoaded) {
                 file.textLoaded = true;
@@ -1454,8 +1826,8 @@ function updateRow(file, index) {
                 const source = truncated ? file.blob.slice(0, TEXT_PREVIEW_MAX) : file.blob;
                 source.text().then((text) => {
                     file.text = text;
-                    if (!truncated) file.charCount = text.length;
-                    ui.textBox.textContent = truncated ? `${text}\n…` : text;
+                    ui.renderedText = true;
+                    renderTextPreview(ui.textBox, truncated ? `${text}\n…` : text, codeLang);
                     ui.textBox.classList.remove('hidden');
                     file.dirty = true;
                     scheduleRender();
@@ -1537,7 +1909,10 @@ function renderPending() {
             });
             if (isTextShare(file)) {
                 const raw = typeof file.textContent === 'string' ? file.textContent : '';
-                const preview = raw.length > TEXT_PREVIEW_MAX ? `${raw.slice(0, TEXT_PREVIEW_MAX)}\n…` : raw;
+                const codeLang = textShareLang(file);
+                const ext = textShareExt(file);
+                const textBox = h('pre', { class: 'text-preview' });
+                renderTextPreview(textBox, raw, codeLang);
                 return h(
                     'div',
                     { class: 'file-row file-row-text' },
@@ -1546,11 +1921,13 @@ function renderPending() {
                         { class: 'file-row-head' },
                         h('div', { class: 'file-thumb' }, icon(iconClass(file))),
                         h('div', { class: 'file-main' },
-                            h('div', { class: 'file-name', text: t('textItem') }),
-                            h('div', { class: 'file-meta', text: `${t('chars', { n: raw.length })} · ${formatBytes(file.size)}` })),
+                            h('div', { class: 'file-name file-name-code' },
+                                h('span', { text: textShareTitle(file) }),
+                                codeLang ? h('span', { class: 'lang-pill', text: `.${ext}` }) : null),
+                            h('div', { class: 'file-meta', text: textMetrics(raw, file.size) })),
                         remove,
                     ),
-                    h('pre', { class: 'text-preview', text: preview }),
+                    textBox,
                 );
             }
             return h(
@@ -1668,8 +2045,11 @@ function filesFromPaste(clipboardData) {
 
     const text = clipboardData.getData('text/plain');
     if (text && text.trim()) {
-        const file = new File([text], uniquePasteName('txt', existingNames), {
-            type: TEXT_MIME,
+        const codeLang = detectCodeLang(text);
+        const ext = codeLang ? CODE_LANGS[codeLang].ext : 'txt';
+        const mime = codeLang ? `${TEXT_MIME_PREFIX};lang=${codeLang}` : TEXT_MIME_PREFIX;
+        const file = new File([text], uniquePasteName(ext, existingNames), {
+            type: mime,
             lastModified: Date.now(),
         });
         file.textContent = text;
@@ -1768,8 +2148,12 @@ function bindEvents() {
         addPending(files);
         const added = S.pending.length - before;
         if (added > 0) {
-            if (files.length === 1 && isTextShare(files[0])) toast(t('textPasted'));
-            else toast(t('pasted', { n: added }));
+            if (files.length === 1 && isTextShare(files[0])) {
+                const codeLang = textShareLang(files[0]);
+                toast(codeLang ? t('codePasted', { lang: CODE_LANGS[codeLang].label }) : t('textPasted'));
+            } else {
+                toast(t('pasted', { n: added }));
+            }
         }
     });
 
