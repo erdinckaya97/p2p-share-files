@@ -2,7 +2,7 @@
 
 # 🔗 P2P Share
 
-**Share files directly from device to device, without uploading them to a server.**
+**Share files, images, code, and text directly from device to device, without uploading them to a server.**
 
 Send the link and let the browser do the rest. The share stays alive as long as one device is online.
 
@@ -58,7 +58,21 @@ Files go straight between devices over encrypted WebRTC channels. Nothing is upl
 <td width="50%" valign="top">
 
 ### 📱 Works everywhere
-Mobile-friendly UI, QR code sharing, image previews, and Turkish / English language support.
+Mobile-friendly dark UI, QR code sharing, native share support, and Turkish / English language switching.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 📋 Paste anything (`Ctrl/⌘+V`)
+Drag & drop, pick files, or paste files, screenshots, code snippets, and plain text directly from your clipboard — no browser permission popups.
+
+</td>
+<td width="50%" valign="top">
+
+### 👁️ Rich inline previews
+Large image previews with full-screen lightbox zoom, plus automatic language detection & syntax highlighting for 16 languages (PHP, Python, HTML, CSS, JS/TS, Rust, Go, SQL, JSON, etc.) with one-click copy and `.ext` download.
 
 </td>
 </tr>
@@ -188,7 +202,7 @@ and add your domain to `connect-src` in `public/_headers`.
 - **P2P transfers** are protected by WebRTC's built-in DTLS encryption.
 - Files are never uploaded; the signaling server only helps devices find each other.
 - If you enable the optional cloud backup, it is encrypted in the browser with AES-256-GCM. The key is in the `#` part of the URL, which browsers never send to the server.
-- File names from other peers are always rendered as plain text (XSS protection).
+- File names, pasted text, and syntax-highlighted code are always rendered via safe DOM text nodes (no `innerHTML`, XSS-safe).
 - A strict **Content-Security-Policy** is applied; no external scripts are loaded and libraries are vendored in the repo.
 
 > [!WARNING]
@@ -200,7 +214,7 @@ and add your domain to `connect-src` in `public/_headers`.
 📦 p2p-share-files
 ├── 📂 public/                 → Static site (Pages output directory)
 │   ├── index.html
-│   ├── app.js                 → Room, P2P and backup logic
+│   ├── app.js                 → Room, P2P, backup, clipboard paste & syntax highlighting
 │   ├── styles.css
 │   ├── _headers               → Security headers
 │   └── 📂 vendor/             → PeerJS 1.5.5, qrcode-generator
