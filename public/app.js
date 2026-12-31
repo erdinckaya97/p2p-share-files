@@ -52,6 +52,12 @@ const I18N = {
         dropTitle: 'Dosyaları buraya sürükle',
         dropHint: 'tıkla ya da Ctrl/⌘+V ile dosya/metin yapıştır — her tür dosya, istediğin kadar',
         pasted: ({ n }) => `${n} dosya yapıştırıldı`,
+        textPasted: 'Metin eklendi',
+        textItem: 'Metin',
+        nTexts: ({ n }) => `${n} metin`,
+        chars: ({ n }) => `${n} karakter`,
+        textCopied: 'Metin kopyalandı',
+        textCopyFailed: 'Metin kopyalanamadı',
         chooseFiles: 'Dosya seç',
         clearAll: 'Temizle',
         nFiles: ({ n }) => `${n} dosya`,
@@ -121,6 +127,12 @@ const I18N = {
         dropTitle: 'Drop files here',
         dropHint: 'click to browse or paste files/text with Ctrl/⌘+V — any type, as many as you like',
         pasted: ({ n }) => `${n} file${n === 1 ? '' : 's'} pasted`,
+        textPasted: 'Text added',
+        textItem: 'Text',
+        nTexts: ({ n }) => `${n} text${n === 1 ? '' : 's'}`,
+        chars: ({ n }) => `${n} char${n === 1 ? '' : 's'}`,
+        textCopied: 'Text copied',
+        textCopyFailed: 'Could not copy text',
         chooseFiles: 'Choose files',
         clearAll: 'Clear',
         nFiles: ({ n }) => `${n} file${n === 1 ? '' : 's'}`,
@@ -328,7 +340,12 @@ const ICONS = [
     [/^(ttf|otf|woff2?)$/, 'fas fa-font'],
 ];
 
+const TEXT_MIME = 'text/plain;p2ps=text';
+const TEXT_PREVIEW_MAX = 512 * 1024;
+const isTextShare = (file) => file.type === TEXT_MIME;
+
 function iconClass(file) {
+    if (isTextShare(file)) return 'fas fa-align-left';
     if (file.type.startsWith('image/')) return 'fas fa-image';
     const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
     const match = ICONS.find(([re]) => re.test(ext));
@@ -862,9 +879,13 @@ function applyManifest(list) {
 }
 
 function makeEntry(meta, blob = null) {
+    const text = blob && typeof blob.textContent === 'string' ? blob.textContent : null;
     return {
         ...meta,
         blob,
+        text,
+        charCount: text !== null ? text.length : null,
+        textLoaded: text !== null,
         parts: [],
         partsBytes: 0,
         received: blob ? meta.size : 0,
@@ -1310,7 +1331,8 @@ function renderBadges() {
 function renderRoomActions() {
     if (!S.room) return;
     el.stopBtn.classList.toggle('hidden', !(S.originLocal || S.ownerToken));
-    const downloadable = !S.originLocal && S.files.length > 1 && S.files.some((f) => f.blob);
+    const downloadableFiles = S.files.filter((f) => !isTextShare(f));
+    const downloadable = !S.originLocal && downloadableFiles.length > 1 && downloadableFiles.some((f) => f.blob);
     el.downloadAllBtn.classList.toggle('hidden', !downloadable);
 }
 
@@ -1357,20 +1379,43 @@ function renderFiles() {
 
 function buildRow(file) {
     const thumb = h('div', { class: 'file-thumb' }, icon(iconClass(file)));
+    const title = h('div', { class: 'file-name', title: isTextShare(file) ? '' : file.name, text: isTextShare(file) ? t('textItem') : file.name });
     const meta = h('div', { class: 'file-meta' });
     const fill = h('div', { class: 'fill' });
-    const btn = h('button', { class: 'icon-btn primary', type: 'button' }, icon('fas fa-download'));
+    const btn = h('button', { class: `icon-btn${isTextShare(file) ? '' : ' primary'}`, type: 'button' }, icon('fas fa-download'));
     btn.addEventListener('click', () => downloadFile(file));
     if (S.originLocal) btn.classList.add('hidden');
+
+    if (isTextShare(file)) {
+        const copyLabel = h('span', { text: t('copy') });
+        const copyBtn = h('button', { class: 'btn btn-primary btn-sm', type: 'button' }, icon('fas fa-copy'), copyLabel);
+        copyBtn.addEventListener('click', () => copyText(file));
+        const textBox = h('pre', { class: 'text-preview hidden' });
+        const row = h(
+            'div',
+            { class: 'file-row file-row-text' },
+            h(
+                'div',
+                { class: 'file-row-head' },
+                thumb,
+                h('div', { class: 'file-main' }, title, meta, h('div', { class: 'bar' }, fill)),
+                h('div', { class: 'file-actions' }, copyBtn, btn),
+            ),
+            textBox,
+        );
+        file.ui = { row, thumb, title, meta, fill, btn, copyBtn, copyLabel, textBox };
+        file.dirty = true;
+        return row;
+    }
+
     const row = h(
         'div',
         { class: 'file-row' },
         thumb,
-        h('div', { class: 'file-main' }, h('div', { class: 'file-name', title: file.name, text: file.name }), meta,
-            h('div', { class: 'bar' }, fill)),
+        h('div', { class: 'file-main' }, title, meta, h('div', { class: 'bar' }, fill)),
         btn,
     );
-    file.ui = { row, thumb, meta, fill, btn };
+    file.ui = { row, thumb, title, meta, fill, btn };
     file.dirty = true;
     return row;
 }
@@ -1386,12 +1431,38 @@ function updateRow(file, index) {
     ui.btn.title = t('download');
     ui.btn.setAttribute('aria-label', t('download'));
 
+    const sizeLabel = isTextShare(file) && file.charCount !== null ? t('chars', { n: file.charCount }) : formatBytes(file.size);
     let state;
-    if (S.originLocal) state = formatBytes(file.size);
-    else if (file.blob) state = `${formatBytes(file.size)} · ${t('ready')}`;
+    if (S.originLocal) state = sizeLabel;
+    else if (file.blob) state = `${sizeLabel} · ${t('ready')}`;
     else if (file.received > 0 || index === S.active) state = `${formatBytes(file.received)} / ${formatBytes(file.size)} · ${Math.floor(pct * 100)}%`;
     else state = `${formatBytes(file.size)} · ${t('waiting')}`;
     ui.meta.textContent = state;
+
+    if (isTextShare(file)) {
+        ui.title.textContent = t('textItem');
+        ui.copyBtn.disabled = !file.blob;
+        ui.copyLabel.textContent = t('copy');
+        if (file.blob) {
+            if (file.text !== null) {
+                const truncated = file.text.length > TEXT_PREVIEW_MAX;
+                ui.textBox.textContent = truncated ? `${file.text.slice(0, TEXT_PREVIEW_MAX)}\n…` : file.text;
+                ui.textBox.classList.remove('hidden');
+            } else if (!file.textLoaded) {
+                file.textLoaded = true;
+                const truncated = file.size > TEXT_PREVIEW_MAX;
+                const source = truncated ? file.blob.slice(0, TEXT_PREVIEW_MAX) : file.blob;
+                source.text().then((text) => {
+                    file.text = text;
+                    if (!truncated) file.charCount = text.length;
+                    ui.textBox.textContent = truncated ? `${text}\n…` : text;
+                    ui.textBox.classList.remove('hidden');
+                    file.dirty = true;
+                    scheduleRender();
+                });
+            }
+        }
+    }
 
     if (file.blob && isPreviewable(file) && !file.thumbUrl) {
         file.thumbUrl = URL.createObjectURL(file.blob);
@@ -1464,6 +1535,24 @@ function renderPending() {
                 S.pending.splice(i, 1);
                 renderPending();
             });
+            if (isTextShare(file)) {
+                const raw = typeof file.textContent === 'string' ? file.textContent : '';
+                const preview = raw.length > TEXT_PREVIEW_MAX ? `${raw.slice(0, TEXT_PREVIEW_MAX)}\n…` : raw;
+                return h(
+                    'div',
+                    { class: 'file-row file-row-text' },
+                    h(
+                        'div',
+                        { class: 'file-row-head' },
+                        h('div', { class: 'file-thumb' }, icon(iconClass(file))),
+                        h('div', { class: 'file-main' },
+                            h('div', { class: 'file-name', text: t('textItem') }),
+                            h('div', { class: 'file-meta', text: `${t('chars', { n: raw.length })} · ${formatBytes(file.size)}` })),
+                        remove,
+                    ),
+                    h('pre', { class: 'text-preview', text: preview }),
+                );
+            }
             return h(
                 'div',
                 { class: 'file-row' },
@@ -1477,7 +1566,12 @@ function renderPending() {
     );
 
     const size = totalSize(files);
-    el.pendingSummary.textContent = `${t('nFiles', { n: files.length })} · ${formatBytes(size)}`;
+    const textCount = files.filter(isTextShare).length;
+    const fileCount = files.length - textCount;
+    const parts = [];
+    if (fileCount) parts.push(t('nFiles', { n: fileCount }));
+    if (textCount) parts.push(t('nTexts', { n: textCount }));
+    el.pendingSummary.textContent = `${parts.join(', ')} · ${formatBytes(size)}`;
 
     const config = S.relay.config;
     el.relayOption.classList.toggle('hidden', !config);
@@ -1574,13 +1668,25 @@ function filesFromPaste(clipboardData) {
 
     const text = clipboardData.getData('text/plain');
     if (text && text.trim()) {
-        return [new File([text], uniquePasteName('txt', existingNames), {
-            type: 'text/plain;charset=utf-8',
+        const file = new File([text], uniquePasteName('txt', existingNames), {
+            type: TEXT_MIME,
             lastModified: Date.now(),
-        })];
+        });
+        file.textContent = text;
+        return [file];
     }
 
     return [];
+}
+
+async function copyText(file) {
+    if (!file.blob) return;
+    try {
+        await navigator.clipboard.writeText(await file.blob.text());
+        toast(t('textCopied'));
+    } catch {
+        toast(t('textCopyFailed'), 'error');
+    }
 }
 
 function downloadFile(file) {
@@ -1595,7 +1701,7 @@ function downloadFile(file) {
 
 async function downloadAll() {
     for (const file of S.files) {
-        if (!file.blob) continue;
+        if (!file.blob || isTextShare(file)) continue;
         downloadFile(file);
         await sleep(600);
     }
@@ -1661,7 +1767,10 @@ function bindEvents() {
         const before = S.pending.length;
         addPending(files);
         const added = S.pending.length - before;
-        if (added > 0) toast(t('pasted', { n: added }));
+        if (added > 0) {
+            if (files.length === 1 && isTextShare(files[0])) toast(t('textPasted'));
+            else toast(t('pasted', { n: added }));
+        }
     });
 
     fileInput.addEventListener('change', () => {
