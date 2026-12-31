@@ -50,7 +50,8 @@ const I18N = {
         title: 'Dosyaları anında paylaş',
         subtitle: 'Sunucuya yüklemeden, doğrudan cihazdan cihaza. Bağlantıyı gönder, gerisini tarayıcı halletsin.',
         dropTitle: 'Dosyaları buraya sürükle',
-        dropHint: 'ya da seçmek için tıkla — her tür dosya, istediğin kadar',
+        dropHint: 'tıkla ya da Ctrl/⌘+V ile dosya/metin yapıştır — her tür dosya, istediğin kadar',
+        pasted: ({ n }) => `${n} dosya yapıştırıldı`,
         chooseFiles: 'Dosya seç',
         clearAll: 'Temizle',
         nFiles: ({ n }) => `${n} dosya`,
@@ -118,7 +119,8 @@ const I18N = {
         title: 'Share files instantly',
         subtitle: 'Device to device, without uploading to a server. Send the link and let the browser do the rest.',
         dropTitle: 'Drop files here',
-        dropHint: 'or click to browse — any type, as many as you like',
+        dropHint: 'click to browse or paste files/text with Ctrl/⌘+V — any type, as many as you like',
+        pasted: ({ n }) => `${n} file${n === 1 ? '' : 's'} pasted`,
         chooseFiles: 'Choose files',
         clearAll: 'Clear',
         nFiles: ({ n }) => `${n} file${n === 1 ? '' : 's'}`,
@@ -1519,6 +1521,68 @@ function filesFromDrop(dataTransfer) {
     return files;
 }
 
+function uniquePasteName(ext, existingNames) {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const base = `pasted-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    let name = `${base}.${ext}`;
+    let n = 2;
+    while (existingNames.has(name)) name = `${base}-${n++}.${ext}`;
+    existingNames.add(name);
+    return name;
+}
+
+function normalizePastedFile(file, existingNames) {
+    const isGeneric = !file.name || /^image\.[a-z0-9]+$/i.test(file.name);
+    if (!isGeneric) return file;
+
+    const rawExt = file.name.includes('.')
+        ? file.name.split('.').pop().toLowerCase()
+        : (file.type.split('/')[1] || 'bin').split('+')[0].toLowerCase();
+    const ext = rawExt === 'jpeg' ? 'jpg' : rawExt;
+
+    return new File([file], uniquePasteName(ext, existingNames), {
+        type: file.type,
+        lastModified: Date.now(),
+    });
+}
+
+function filesFromPaste(clipboardData) {
+    if (!clipboardData) return [];
+    const existingNames = new Set(S.pending.map((f) => f.name));
+    const items = [...(clipboardData.items || [])].filter((item) => item.kind === 'file');
+
+    if (items.length) {
+        const files = [];
+        let skipped = false;
+        for (const item of items) {
+            const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
+            if (entry && entry.isDirectory) {
+                skipped = true;
+                continue;
+            }
+            const file = item.getAsFile();
+            if (file) files.push(normalizePastedFile(file, existingNames));
+        }
+        if (skipped) toast(t('foldersSkipped'), 'error');
+        return files;
+    }
+
+    if (clipboardData.files && clipboardData.files.length) {
+        return [...clipboardData.files].map((f) => normalizePastedFile(f, existingNames));
+    }
+
+    const text = clipboardData.getData('text/plain');
+    if (text && text.trim()) {
+        return [new File([text], uniquePasteName('txt', existingNames), {
+            type: 'text/plain;charset=utf-8',
+            lastModified: Date.now(),
+        })];
+    }
+
+    return [];
+}
+
 function downloadFile(file) {
     if (!file.blob) return;
     const url = URL.createObjectURL(file.blob);
@@ -1585,6 +1649,20 @@ function bindEvents() {
     // Dropping outside the zone must not navigate away from the page.
     window.addEventListener('dragover', (e) => e.preventDefault());
     window.addEventListener('drop', (e) => e.preventDefault());
+    window.addEventListener('paste', (e) => {
+        if (S.room) return;
+        const target = e.target;
+        if (target && (target.matches?.('input, textarea') || target.isContentEditable)) return;
+
+        const files = filesFromPaste(e.clipboardData);
+        if (!files.length) return;
+
+        e.preventDefault();
+        const before = S.pending.length;
+        addPending(files);
+        const added = S.pending.length - before;
+        if (added > 0) toast(t('pasted', { n: added }));
+    });
 
     fileInput.addEventListener('change', () => {
         addPending(fileInput.files);
