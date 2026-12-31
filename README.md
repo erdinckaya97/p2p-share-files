@@ -58,7 +58,7 @@ Files go straight between devices over encrypted WebRTC channels. Nothing is upl
 <td width="50%" valign="top">
 
 ### 📱 Works everywhere
-Mobile-friendly dark UI, QR code sharing, native share support, and Turkish / English language switching.
+Mobile-friendly UI in light and dark, QR code sharing, native share support, and Turkish / English language switching.
 
 </td>
 </tr>
@@ -216,6 +216,8 @@ and add your domain to `connect-src` in `public/_headers`.
 │   ├── index.html
 │   ├── app.js                 → Room, P2P, backup, clipboard paste & syntax highlighting
 │   ├── styles.css
+│   ├── icons.svg              → Lucide icons (ISC)
+│   ├── 📂 fonts/              → Mona Sans (OFL)
 │   ├── _headers               → Security headers
 │   └── 📂 vendor/             → PeerJS 1.5.5, qrcode-generator
 ├── 📂 functions/api/          → Cloudflare Pages Functions
