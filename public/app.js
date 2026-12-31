@@ -46,11 +46,9 @@ const FATAL_PEER_ERRORS = new Set([
 
 const I18N = {
     tr: {
-        eyebrow: 'Cihazdan cihaza · Ücretsiz · Kayıt yok',
         title: 'Dosyaları anında paylaş',
-        subtitle: 'Sunucuya yüklemeden, doğrudan cihazdan cihaza. Bağlantıyı gönder, gerisini tarayıcı halletsin.',
-        dropTitle: 'Dosyaları buraya sürükle',
-        dropHint: 'tıkla ya da Ctrl/⌘+V ile dosya/kod/metin yapıştır — her tür dosya, istediğin kadar',
+        subtitle: 'Dosyan sunucuya yüklenmez, doğrudan karşı cihaza gider. Sen yalnızca bağlantıyı gönder.',
+        dropHint: 'Buraya sürükle ya da Ctrl/⌘+V ile dosya, kod veya metin yapıştır',
         pasted: ({ n }) => `${n} dosya yapıştırıldı`,
         textPasted: 'Metin eklendi',
         codePasted: ({ lang }) => `${lang} kodu eklendi`,
@@ -62,49 +60,61 @@ const I18N = {
         textCopied: 'Metin kopyalandı',
         textCopyFailed: 'Metin kopyalanamadı',
         chooseFiles: 'Dosya seç',
+        addMore: 'Daha fazla ekle',
+        createNote: 'Bağlantı, bu sekme açık olduğu sürece çalışır.',
+        aboutTitle: 'Nasıl çalışır?',
+        feat1Title: 'Doğrudan aktarım',
+        feat2Title: 'Kaynak elden ele geçer',
+        feat3Title: 'Sunucuda kopya kalmaz',
         clearAll: 'Temizle',
         nFiles: ({ n }) => `${n} dosya`,
+        nDevices: ({ n }) => `${n} cihaz`,
         relayOption: 'Bulut yedeği',
         relayOptionHint: ({ ttl, max }) =>
             `Herkes çıksa bile dosyalar uçtan uca şifreli olarak ${ttl} süreyle erişilebilir kalır (en fazla ${max}).`,
         relayTooBig: ({ max }) => `Toplam boyut bulut yedeği sınırını (${max}) aşıyor; yalnızca P2P kullanılacak.`,
         share: 'Paylaşım bağlantısı oluştur',
-        feat1: 'Doğrudan WebRTC aktarımı, boyut sınırı yok',
-        feat2: 'Bir cihaz açık olduğu sürece paylaşım yaşar',
-        feat3: 'Uçtan uca şifreli, sunucu dosyalarını göremez',
+        feat1: 'Dosyalar iki tarayıcı arasında WebRTC ile taşınır. Sabit bir boyut sınırı yoktur.',
+        feat2: 'Dosyaların tamamını alan bir cihaz, sen çıkınca paylaşımı sürdürebilir. En az bir cihaz açık kalmalı.',
+        feat3: 'Aktarım şifrelidir. Eşleştirme sunucusu yalnızca cihazların birbirini bulmasını sağlar.',
         shareLink: 'Paylaşım bağlantısı',
         copy: 'Kopyala',
+        copyLink: 'Bağlantıyı kopyala',
+        qrCode: 'QR kod',
+        nativeShare: 'Gönder',
+        remove: 'Kaldır',
+        close: 'Kapat',
         copied: 'Bağlantı kopyalandı',
         copyFailed: 'Kopyalanamadı, bağlantıyı elle seç',
-        keepOpen: 'Bu sekme açık kaldıkça dosyalar paylaşılır. Dosyaların tamamını alan her cihaz da otomatik olarak kaynak olur.',
+        keepOpen: 'Bu sekmeyi açık tut. Dosyaların tamamını alan cihazlar da paylaşımı sürdürebilir.',
         files: 'Dosyalar',
         downloadAll: 'Tümünü indir',
         download: 'İndir',
         waitingManifest: 'Dosya listesi bekleniyor…',
         newShare: 'Yeni paylaşım',
         stopShare: 'Paylaşımı durdur',
-        footer: 'WebRTC ile cihazdan cihaza · Dosyalar hiçbir sunucuya yüklenmez',
+        footer: 'Dosyalar WebRTC ile cihazdan cihaza gider.',
         ready: 'Hazır',
         waiting: 'Sırada',
         roleHost: 'Kaynak',
         roleClient: 'Alıcı',
         roleSeed: 'Yedek kaynak',
         starting: 'Hazırlanıyor…',
-        hosting: 'Paylaşılıyor · alıcı bekleniyor',
-        hostingActive: ({ n }) => `Paylaşılıyor · ${n} cihaz bağlı`,
+        hosting: 'Alıcı bekleniyor',
+        hostingActive: ({ n }) => `${n} cihaz bağlı`,
         connecting: 'Paylaşana bağlanılıyor…',
         reconnecting: 'Yeniden bağlanılıyor…',
         connected: 'Bağlandı',
         downloading: 'Dosyalar alınıyor…',
-        seeding: 'Tüm dosyalar alındı · bu cihaz da paylaşıma katkı veriyor',
-        sourceOffline: 'Paylaşan çevrimdışı · tekrar deneniyor…',
+        seeding: 'Tüm dosyalar alındı',
+        sourceOffline: 'Paylaşan çevrimdışı, tekrar deneniyor…',
         searching: 'Paylaşım aranıyor…',
-        notFound: 'Şu an çevrimiçi kaynak yok ve bulut yedeği bulunamadı · bekleniyor…',
-        serverDown: 'Eşleştirme sunucusuna ulaşılamıyor · tekrar deneniyor…',
-        serverReconnecting: 'Sunucu bağlantısı koptu · mevcut aktarımlar sürüyor',
+        notFound: 'Şu an açık bir kaynak yok, bekleniyor…',
+        serverDown: 'Eşleştirme sunucusuna ulaşılamıyor, tekrar deneniyor…',
+        serverReconnecting: 'Sunucu bağlantısı koptu, aktarımlar sürüyor',
         takingOver: 'Paylaşım bu cihaza devralınıyor…',
-        relayDownloading: 'Kaynak çevrimdışı · bulut yedeğinden indiriliyor…',
-        relayWaiting: 'Bulut yedeği henüz tamamlanmadı · bekleniyor…',
+        relayDownloading: 'Bulut yedeğinden indiriliyor…',
+        relayWaiting: 'Bulut yedeği tamamlanmadı, bekleniyor…',
         relayUploading: ({ p }) => `Bulut yedeği yükleniyor · %${p}`,
         relayUploadFailed: 'Bulut yedeği yüklenemedi · yalnızca P2P',
         relayPartial: ({ p }) => `Bulut yedeği eksik (%${p})`,
@@ -113,7 +123,6 @@ const I18N = {
         relayOff: 'Bulut yedeği kapalı · yalnızca P2P',
         minShort: 'dk',
         hourShort: 'sa',
-        allReceived: 'Tüm dosyalar alındı',
         badKey: 'Bağlantıdaki anahtar geçersiz; bulut yedeği açılamadı',
         relayFailed: 'Bulut yedeğinden indirme başarısız',
         noFiles: 'Lütfen en az bir dosya seç',
@@ -124,11 +133,9 @@ const I18N = {
         shareTitle: 'Dosya paylaşımı',
     },
     en: {
-        eyebrow: 'Device to device · Free · No sign-up',
         title: 'Share files instantly',
-        subtitle: 'Device to device, without uploading to a server. Send the link and let the browser do the rest.',
-        dropTitle: 'Drop files here',
-        dropHint: 'click to browse or paste files/code/text with Ctrl/⌘+V — any type, as many as you like',
+        subtitle: 'Your files go straight to the other device, not to a server. You only send the link.',
+        dropHint: 'Drop them here, or paste files, code or text with Ctrl/⌘+V',
         pasted: ({ n }) => `${n} file${n === 1 ? '' : 's'} pasted`,
         textPasted: 'Text added',
         codePasted: ({ lang }) => `${lang} code added`,
@@ -140,49 +147,61 @@ const I18N = {
         textCopied: 'Text copied',
         textCopyFailed: 'Could not copy text',
         chooseFiles: 'Choose files',
+        addMore: 'Add more',
+        createNote: 'The link works while this tab stays open.',
+        aboutTitle: 'How it works',
+        feat1Title: 'Direct transfer',
+        feat2Title: 'Any device can take over',
+        feat3Title: 'No copy on a server',
         clearAll: 'Clear',
         nFiles: ({ n }) => `${n} file${n === 1 ? '' : 's'}`,
+        nDevices: ({ n }) => `${n} device${n === 1 ? '' : 's'}`,
         relayOption: 'Cloud backup',
         relayOptionHint: ({ ttl, max }) =>
             `Even if everyone leaves, files stay available end-to-end encrypted for ${ttl} (max ${max}).`,
         relayTooBig: ({ max }) => `Total size exceeds the cloud backup limit (${max}); P2P only.`,
         share: 'Create share link',
-        feat1: 'Direct WebRTC transfer, no size limit',
-        feat2: 'The share lives as long as one device is online',
-        feat3: 'End-to-end encrypted, the server cannot read files',
+        feat1: 'Files move between two browsers over WebRTC. There is no fixed size limit.',
+        feat2: 'A device that has all the files can keep the share going after you leave. At least one must stay open.',
+        feat3: 'Transfers are encrypted. The signaling server only helps the devices find each other.',
         shareLink: 'Share link',
         copy: 'Copy',
+        copyLink: 'Copy link',
+        qrCode: 'QR code',
+        nativeShare: 'Send',
+        remove: 'Remove',
+        close: 'Close',
         copied: 'Link copied',
         copyFailed: 'Could not copy, select the link manually',
-        keepOpen: 'Files are shared while this tab stays open. Every device that receives all files automatically becomes a source too.',
+        keepOpen: 'Keep this tab open. Devices that have all the files can keep the share going too.',
         files: 'Files',
         downloadAll: 'Download all',
         download: 'Download',
         waitingManifest: 'Waiting for the file list…',
         newShare: 'New share',
         stopShare: 'Stop sharing',
-        footer: 'Device to device over WebRTC · Files are never uploaded to a server',
+        footer: 'Files go from device to device over WebRTC.',
         ready: 'Ready',
         waiting: 'Queued',
         roleHost: 'Source',
         roleClient: 'Receiver',
         roleSeed: 'Backup source',
         starting: 'Preparing…',
-        hosting: 'Sharing · waiting for receivers',
-        hostingActive: ({ n }) => `Sharing · ${n} device${n === 1 ? '' : 's'} connected`,
+        hosting: 'Waiting for receivers',
+        hostingActive: ({ n }) => `${n} device${n === 1 ? '' : 's'} connected`,
         connecting: 'Connecting to the sender…',
         reconnecting: 'Reconnecting…',
         connected: 'Connected',
         downloading: 'Receiving files…',
-        seeding: 'All files received · this device is now helping to share',
-        sourceOffline: 'Sender is offline · retrying…',
+        seeding: 'All files received',
+        sourceOffline: 'Sender is offline, retrying…',
         searching: 'Looking for the share…',
-        notFound: 'No source is online and no cloud backup was found · waiting…',
-        serverDown: 'Cannot reach the signaling server · retrying…',
-        serverReconnecting: 'Lost the signaling server · running transfers continue',
+        notFound: 'No source is online, waiting…',
+        serverDown: 'Cannot reach the signaling server, retrying…',
+        serverReconnecting: 'Lost the signaling server, transfers continue',
         takingOver: 'Taking over the share on this device…',
-        relayDownloading: 'Source offline · downloading from the cloud backup…',
-        relayWaiting: 'Cloud backup is not complete yet · waiting…',
+        relayDownloading: 'Downloading from the cloud backup…',
+        relayWaiting: 'Cloud backup is not complete, waiting…',
         relayUploading: ({ p }) => `Uploading cloud backup · ${p}%`,
         relayUploadFailed: 'Cloud backup failed · P2P only',
         relayPartial: ({ p }) => `Cloud backup incomplete (${p}%)`,
@@ -191,7 +210,6 @@ const I18N = {
         relayOff: 'Cloud backup off · P2P only',
         minShort: 'min',
         hourShort: 'h',
-        allReceived: 'All files received',
         badKey: 'The key in the link is invalid; cloud backup unavailable',
         relayFailed: 'Download from the cloud backup failed',
         noFiles: 'Please select at least one file',
@@ -270,7 +288,17 @@ function h(tag, props = {}, ...children) {
     return node;
 }
 
-const icon = (cls) => h('i', { class: cls });
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function icon(name) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'ico');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', `icons.svg#${name}`);
+    svg.append(use);
+    return svg;
+}
 
 function randomString(length) {
     const limit = 256 - (256 % ROOM_ALPHABET.length);
@@ -301,8 +329,10 @@ function formatBytes(bytes) {
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
     const v = bytes / 1024 ** i;
-    return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+    return `${v.toLocaleString(lang, { maximumFractionDigits: v >= 100 || i === 0 ? 0 : 1 })} ${units[i]}`;
 }
+
+const formatPercent = (ratio) => (Math.floor(ratio * 100) / 100).toLocaleString(lang, { style: 'percent' });
 
 function formatDuration(ms) {
     const minutes = Math.max(1, Math.ceil(ms / 60000));
@@ -321,52 +351,27 @@ function toast(message, type = 'success') {
     }, 3200);
 }
 
-const ICONS = [
-    [/^(jpe?g|png|gif|svg|webp|bmp|ico|heic|avif)$/, 'fas fa-image'],
-    [/^(mp4|avi|mov|wmv|flv|mkv|webm)$/, 'fas fa-file-video'],
-    [/^(mp3|wav|ogg|flac|m4a|aac)$/, 'fas fa-file-audio'],
-    [/^(zip|rar|7z|tar|gz|bz2|xz)$/, 'fas fa-file-zipper'],
-    [/^pdf$/, 'fas fa-file-pdf'],
-    [/^docx?$/, 'fas fa-file-word'],
-    [/^(xlsx?|csv)$/, 'fas fa-file-excel'],
-    [/^pptx?$/, 'fas fa-file-powerpoint'],
-    [/^(txt|md|markdown|rtf)$/, 'fas fa-file-lines'],
-    [/^(jsx?|tsx?|mjs)$/, 'fab fa-js'],
-    [/^html?$/, 'fab fa-html5'],
-    [/^(css|scss|sass|less)$/, 'fab fa-css3-alt'],
-    [/^py$/, 'fab fa-python'],
-    [/^java$/, 'fab fa-java'],
-    [/^php$/, 'fab fa-php'],
-    [/^rs$/, 'fab fa-rust'],
-    [/^swift$/, 'fab fa-swift'],
-    [/^(c|cpp|h|hpp|go|rb|kt|kts|cs|sh|json|xml|ya?ml|toml)$/, 'fas fa-file-code'],
-    [/^sql$/, 'fas fa-database'],
-    [/^(exe|app|dmg|msi|deb)$/, 'fas fa-gear'],
-    [/^(apk|ipa)$/, 'fas fa-mobile-screen'],
-    [/^(ttf|otf|woff2?)$/, 'fas fa-font'],
-];
-
 const TEXT_MIME_PREFIX = 'text/plain;p2ps=text';
 const TEXT_PREVIEW_MAX = 512 * 1024;
 const CODE_HIGHLIGHT_MAX = 64 * 1024;
 
 const CODE_LANGS = {
-    php:        { label: 'PHP',        ext: 'php',   icon: 'fab fa-php' },
-    python:     { label: 'Python',     ext: 'py',    icon: 'fab fa-python' },
-    html:       { label: 'HTML',       ext: 'html',  icon: 'fab fa-html5' },
-    css:        { label: 'CSS',        ext: 'css',   icon: 'fab fa-css3-alt' },
-    typescript: { label: 'TypeScript', ext: 'ts',    icon: 'fab fa-js' },
-    javascript: { label: 'JavaScript', ext: 'js',    icon: 'fab fa-js' },
-    rust:       { label: 'Rust',       ext: 'rs',    icon: 'fab fa-rust' },
-    go:         { label: 'Go',         ext: 'go',    icon: 'fas fa-file-code' },
-    java:       { label: 'Java',       ext: 'java',  icon: 'fab fa-java' },
-    swift:      { label: 'Swift',      ext: 'swift', icon: 'fab fa-swift' },
-    cpp:        { label: 'C/C++',      ext: 'cpp',   icon: 'fas fa-file-code' },
-    csharp:     { label: 'C#',         ext: 'cs',    icon: 'fas fa-file-code' },
-    sql:        { label: 'SQL',        ext: 'sql',   icon: 'fas fa-database' },
-    json:       { label: 'JSON',       ext: 'json',  icon: 'fas fa-file-code' },
-    bash:       { label: 'Shell',      ext: 'sh',    icon: 'fas fa-terminal' },
-    yaml:       { label: 'YAML',       ext: 'yml',   icon: 'fas fa-file-code' },
+    php:        { label: 'PHP',        ext: 'php' },
+    python:     { label: 'Python',     ext: 'py' },
+    html:       { label: 'HTML',       ext: 'html' },
+    css:        { label: 'CSS',        ext: 'css' },
+    typescript: { label: 'TypeScript', ext: 'ts' },
+    javascript: { label: 'JavaScript', ext: 'js' },
+    rust:       { label: 'Rust',       ext: 'rs' },
+    go:         { label: 'Go',         ext: 'go' },
+    java:       { label: 'Java',       ext: 'java' },
+    swift:      { label: 'Swift',      ext: 'swift' },
+    cpp:        { label: 'C/C++',      ext: 'cpp' },
+    csharp:     { label: 'C#',         ext: 'cs' },
+    sql:        { label: 'SQL',        ext: 'sql' },
+    json:       { label: 'JSON',       ext: 'json' },
+    bash:       { label: 'Shell',      ext: 'sh' },
+    yaml:       { label: 'YAML',       ext: 'yml' },
 };
 
 const CODE_KEYWORDS = {
@@ -742,15 +747,10 @@ function renderTextPreview(box, text, codeLang) {
     }
 }
 
-function iconClass(file) {
-    if (isTextShare(file)) {
-        const codeLang = textShareLang(file);
-        return codeLang ? CODE_LANGS[codeLang].icon : 'fas fa-align-left';
-    }
-    if (file.type.startsWith('image/')) return 'fas fa-image';
-    const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
-    const match = ICONS.find(([re]) => re.test(ext));
-    return match ? match[1] : 'fas fa-file';
+// The tile in front of a file names its type, which is quicker to read than an icon.
+function fileMark(file) {
+    const ext = isTextShare(file) ? textShareExt(file) : fileExt(file);
+    return /^[a-z0-9]{1,4}$/.test(ext) ? h('span', { text: ext.toUpperCase() }) : icon('file');
 }
 
 const isPreviewable = (file) => file.type.startsWith('image/') && file.size < 50 * 1024 * 1024;
@@ -1368,7 +1368,6 @@ function finalize(file) {
 function onAllDone() {
     if (S.finished) return;
     S.finished = true;
-    if (!S.originLocal) toast(t('allReceived'), 'success');
     if (S.role === 'host') {
         setHostStatus();
     } else if (S.hostConn && S.hostConn.open) {
@@ -1665,7 +1664,7 @@ function onBeforeUnload(e) {
 
 function bindDom() {
     for (const id of [
-        'homeView', 'roomView', 'dropzone', 'fileInput', 'pendingBox', 'pendingSummary', 'pendingList', 'clearBtn',
+        'homeView', 'roomView', 'dropzone', 'fileInput', 'chooseBtn', 'chooseLabel', 'pendingBox', 'pendingSummary', 'pendingList', 'clearBtn',
         'relayOption', 'relayCheckbox', 'relayOptionHint', 'shareBtn', 'statusDot', 'statusText', 'roleBadge',
         'speedBadge', 'speedIcon', 'speedText', 'peerBadge', 'peerCount', 'shareUrl', 'copyBtn', 'qrBtn',
         'nativeShareBtn', 'qrBox', 'relayLine', 'relayText', 'relayBar', 'relayFill', 'downloadAllBtn', 'overall',
@@ -1679,7 +1678,10 @@ function bindDom() {
 function applyI18n() {
     document.documentElement.lang = lang;
     for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
-    el.langLabel.textContent = lang === 'tr' ? 'EN' : 'TR';
+    el.langLabel.textContent = lang === 'tr' ? 'English' : 'Türkçe';
+    el.langBtn.lang = lang === 'tr' ? 'en' : 'tr';
+    el.shareUrl.setAttribute('aria-label', t('shareLink'));
+    el.lightbox.querySelector('.lightbox-close').setAttribute('aria-label', t('close'));
     renderPending();
     if (S.room) renderAll();
 }
@@ -1692,7 +1694,9 @@ function showHome() {
 function showRoom() {
     el.homeView.classList.add('hidden');
     el.roomView.classList.remove('hidden');
+    el.roomView.classList.toggle('is-sender', S.originLocal);
     el.shareUrl.value = shareUrl();
+    renderQr();
     el.nativeShareBtn.classList.toggle('hidden', typeof navigator.share !== 'function');
     renderFiles();
     renderAll();
@@ -1725,7 +1729,7 @@ function renderBadges() {
     else if (allDone() && !S.originLocal) role = t('roleSeed');
     else if (!S.originLocal) role = t('roleClient');
     el.roleBadge.textContent = role;
-    el.peerCount.textContent = String(S.peersOnline);
+    el.peerCount.textContent = t('nDevices', { n: S.peersOnline });
     el.peerBadge.classList.toggle('hidden', S.role !== 'host' && !S.hostConn);
 }
 
@@ -1779,7 +1783,7 @@ function renderFiles() {
 }
 
 function buildRow(file) {
-    const thumb = h('div', { class: 'file-thumb' }, icon(iconClass(file)));
+    const thumb = h('div', { class: 'file-thumb' }, fileMark(file));
     const meta = h('div', { class: 'file-meta' });
     const fill = h('div', { class: 'fill' });
 
@@ -1792,11 +1796,11 @@ function buildRow(file) {
         const title = h('div', { class: 'file-name file-name-code', title: pasted ? '' : file.name }, titleText,
             pillText ? h('span', { class: 'lang-pill', text: pillText }) : null);
         const copyLabel = h('span', { text: t('copy') });
-        const copyBtn = h('button', { class: 'btn btn-primary btn-sm', type: 'button' }, icon('fas fa-copy'), copyLabel);
+        const copyBtn = h('button', { class: 'btn btn-primary btn-sm', type: 'button' }, icon('copy'), copyLabel);
         copyBtn.addEventListener('click', () => copyText(file));
         const btn = pasted
-            ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, icon('fas fa-download'), h('span', { text: `.${ext}` }))
-            : h('button', { class: 'icon-btn primary', type: 'button' }, icon('fas fa-download'));
+            ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, icon('download'), h('span', { text: `.${ext}` }))
+            : h('button', { class: 'icon-btn primary', type: 'button' }, icon('download'));
         btn.addEventListener('click', () => downloadFile(file));
         if (S.originLocal) btn.classList.add('hidden');
         const textBox = h('pre', { class: 'text-preview hidden' });
@@ -1818,7 +1822,7 @@ function buildRow(file) {
     }
 
     const title = h('div', { class: 'file-name', title: file.name, text: file.name });
-    const btn = h('button', { class: 'icon-btn primary', type: 'button' }, icon('fas fa-download'));
+    const btn = h('button', { class: 'icon-btn primary', type: 'button' }, icon('download'));
     btn.addEventListener('click', () => downloadFile(file));
     if (S.originLocal) btn.classList.add('hidden');
 
@@ -1874,7 +1878,7 @@ function updateRow(file, index) {
     let state;
     if (S.originLocal) state = sizeLabel;
     else if (file.blob) state = `${sizeLabel} · ${t('ready')}`;
-    else if (file.received > 0 || index === S.active) state = `${formatBytes(file.received)} / ${formatBytes(file.size)} · ${Math.floor(pct * 100)}%`;
+    else if (file.received > 0 || index === S.active) state = `${formatBytes(file.received)} / ${formatBytes(file.size)} · ${formatPercent(pct)}`;
     else state = `${formatBytes(file.size)} · ${t('waiting')}`;
     ui.meta.textContent = state;
 
@@ -1910,7 +1914,7 @@ function updateRow(file, index) {
         img.addEventListener('click', () => openLightbox(file));
         img.addEventListener('error', () => {
             if (ui.previewBox) ui.previewBox.classList.add('hidden');
-            ui.thumb.replaceChildren(icon(iconClass(file)));
+            ui.thumb.replaceChildren(fileMark(file));
         });
         if (ui.previewBox) {
             ui.previewBox.replaceChildren(img);
@@ -1944,7 +1948,7 @@ function renderProgress() {
         const pct = total ? received / total : 0;
         el.overallFill.style.width = `${(pct * 100).toFixed(1)}%`;
         el.overallText.textContent = `${formatBytes(received)} / ${formatBytes(total)}`;
-        el.overallPct.textContent = `${Math.floor(pct * 100)}%`;
+        el.overallPct.textContent = formatPercent(pct);
     }
     renderRoomActions();
     renderBadges();
@@ -1965,7 +1969,7 @@ function tick() {
     const showSpeed = st.speed > 0;
     el.speedBadge.classList.toggle('hidden', !showSpeed);
     if (showSpeed) {
-        el.speedIcon.className = S.role === 'host' ? 'fas fa-arrow-up' : 'fas fa-arrow-down';
+        el.speedIcon.setAttribute('href', `icons.svg#${S.role === 'host' ? 'arrow-up' : 'arrow-down'}`);
         el.speedText.textContent = `${formatBytes(st.speed)}/s`;
     }
     renderRelay();
@@ -1974,11 +1978,13 @@ function tick() {
 function renderPending() {
     const files = S.pending;
     el.pendingBox.classList.toggle('hidden', files.length === 0);
+    el.homeView.classList.toggle('has-files', files.length > 0);
+    el.chooseLabel.textContent = t(files.length ? 'addMore' : 'chooseFiles');
     if (!files.length) return;
 
     el.pendingList.replaceChildren(
         ...files.map((file, i) => {
-            const remove = h('button', { class: 'icon-btn remove', type: 'button', 'aria-label': 'Remove' }, icon('fas fa-xmark'));
+            const remove = h('button', { class: 'icon-btn remove', type: 'button', title: t('remove'), 'aria-label': `${t('remove')}: ${file.name}` }, icon('x'));
             remove.addEventListener('click', () => {
                 if (file._previewUrl) URL.revokeObjectURL(file._previewUrl);
                 S.pending.splice(i, 1);
@@ -2010,7 +2016,7 @@ function renderPending() {
                     h(
                         'div',
                         { class: 'file-row-head' },
-                        h('div', { class: 'file-thumb' }, icon(iconClass(file))),
+                        h('div', { class: 'file-thumb' }, fileMark(file)),
                         h('div', { class: 'file-main' },
                             h('div', { class: 'file-name file-name-code', title: pasted ? '' : file.name },
                                 h('span', { text: textShareTitle(file) }),
@@ -2033,7 +2039,7 @@ function renderPending() {
                     h(
                         'div',
                         { class: 'file-row-head' },
-                        h('div', { class: 'file-thumb' }, icon(iconClass(file))),
+                        h('div', { class: 'file-thumb' }, fileMark(file)),
                         h('div', { class: 'file-main' },
                             h('div', { class: 'file-name', title: file.name, text: file.name }),
                             h('div', { class: 'file-meta', text: formatBytes(file.size) })),
@@ -2045,7 +2051,7 @@ function renderPending() {
             return h(
                 'div',
                 { class: 'file-row' },
-                h('div', { class: 'file-thumb' }, icon(iconClass(file))),
+                h('div', { class: 'file-thumb' }, fileMark(file)),
                 h('div', { class: 'file-main' },
                     h('div', { class: 'file-name', title: file.name, text: file.name }),
                     h('div', { class: 'file-meta', text: formatBytes(file.size) })),
@@ -2205,14 +2211,17 @@ function openLightbox(file) {
     el.lightbox.showModal();
 }
 
+function renderQr() {
+    const qr = qrcode(0, 'M');
+    qr.addData(shareUrl());
+    qr.make();
+    el.qrBox.replaceChildren(h('img', { src: qr.createDataURL(6, 2), alt: t('qrCode') }));
+}
+
+// Wide screens always show the code; on phones it opens on demand.
 function toggleQr() {
-    if (!el.qrBox.firstChild) {
-        const qr = qrcode(0, 'M');
-        qr.addData(shareUrl());
-        qr.make();
-        el.qrBox.append(h('img', { src: qr.createDataURL(6, 2), alt: 'QR' }));
-    }
-    el.qrBox.classList.toggle('hidden');
+    const open = el.qrBox.classList.toggle('open');
+    el.qrBtn.setAttribute('aria-expanded', String(open));
 }
 
 async function copyLink() {
@@ -2228,25 +2237,20 @@ async function copyLink() {
 function bindEvents() {
     const { dropzone, fileInput } = el;
     dropzone.addEventListener('click', () => fileInput.click());
-    dropzone.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            fileInput.click();
-        }
-    });
-    dropzone.addEventListener('dragover', (e) => {
+    // Files may be dropped anywhere on the home page, and never navigate away from it.
+    const setDragging = (on) => document.body.classList.toggle('dragging', on && !S.room);
+    window.addEventListener('dragover', (e) => {
         e.preventDefault();
-        dropzone.classList.add('drag-over');
+        setDragging(true);
     });
-    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag-over'));
-    dropzone.addEventListener('drop', (e) => {
+    window.addEventListener('dragleave', (e) => {
+        if (!e.relatedTarget) setDragging(false);
+    });
+    window.addEventListener('drop', (e) => {
         e.preventDefault();
-        dropzone.classList.remove('drag-over');
-        addPending(filesFromDrop(e.dataTransfer));
+        setDragging(false);
+        if (!S.room) addPending(filesFromDrop(e.dataTransfer));
     });
-    // Dropping outside the zone must not navigate away from the page.
-    window.addEventListener('dragover', (e) => e.preventDefault());
-    window.addEventListener('drop', (e) => e.preventDefault());
     window.addEventListener('paste', (e) => {
         if (S.room) return;
         const target = e.target;
