@@ -384,12 +384,54 @@ const CODE_KEYWORDS = {
     bash: new Set(['if', 'then', 'else', 'elif', 'fi', 'for', 'in', 'do', 'done', 'while', 'until', 'case', 'esac', 'function', 'return', 'local', 'export', 'readonly', 'declare', 'unset', 'shift', 'exit', 'break', 'continue', 'true', 'false', 'echo', 'cd', 'sudo', 'git', 'npm', 'npx', 'yarn', 'pnpm', 'docker', 'kubectl', 'curl', 'wget', 'brew', 'apt', 'pip', 'pip3', 'cargo', 'wrangler', 'mkdir', 'rm', 'cp', 'mv', 'ls', 'cat', 'grep', 'awk', 'sed', 'chmod', 'ssh', 'tar']),
 };
 
+const EXT_TO_LANG = {
+    php: 'php',
+    py: 'python', pyw: 'python',
+    html: 'html', htm: 'html', xml: 'html',
+    css: 'css', scss: 'css', sass: 'css', less: 'css',
+    ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
+    js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+    rs: 'rust',
+    go: 'go',
+    java: 'java', kt: 'java', kts: 'java',
+    swift: 'swift',
+    c: 'cpp', h: 'cpp', cpp: 'cpp', cc: 'cpp', cxx: 'cpp', hpp: 'cpp',
+    cs: 'csharp',
+    sql: 'sql',
+    json: 'json', jsonc: 'json',
+    sh: 'bash', bash: 'bash', zsh: 'bash',
+    yml: 'yaml', yaml: 'yaml', toml: 'yaml',
+};
+
+const PLAIN_TEXT_EXTS = new Set(['txt', 'md', 'markdown', 'csv', 'log', 'ini', 'env', 'conf', 'cfg', 'gitignore', 'htaccess']);
+
 const isTextShare = (file) => file.type === TEXT_MIME_PREFIX || file.type.startsWith(`${TEXT_MIME_PREFIX};`);
+
+function fileExt(file) {
+    const name = file.name || '';
+    const dot = name.lastIndexOf('.');
+    return dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
+}
 
 function textShareLang(file) {
     if (!isTextShare(file)) return null;
     const match = file.type.match(/(?:^|;)lang=([a-z0-9]+)(?:;|$)/);
     return match && CODE_LANGS[match[1]] ? match[1] : null;
+}
+
+function previewTextLang(file) {
+    if (isTextShare(file)) return textShareLang(file);
+    return EXT_TO_LANG[fileExt(file)] || null;
+}
+
+function isPreviewableText(file) {
+    if (isTextShare(file)) return true;
+    if (!file.size || file.size > TEXT_PREVIEW_MAX) return false;
+    if (file.type && file.type.startsWith('image/')) return false;
+    const ext = fileExt(file);
+    if (EXT_TO_LANG[ext] || PLAIN_TEXT_EXTS.has(ext)) return true;
+    if (file.type && file.type.startsWith('text/')) return true;
+    return false;
 }
 
 function textShareExt(file) {
@@ -398,6 +440,7 @@ function textShareExt(file) {
 }
 
 function textShareTitle(file) {
+    if (!isTextShare(file)) return file.name;
     const codeLang = textShareLang(file);
     return codeLang ? CODE_LANGS[codeLang].label : t('textItem');
 }
@@ -1740,16 +1783,20 @@ function buildRow(file) {
     const meta = h('div', { class: 'file-meta' });
     const fill = h('div', { class: 'fill' });
 
-    if (isTextShare(file)) {
-        const codeLang = textShareLang(file);
-        const ext = textShareExt(file);
+    if (isPreviewableText(file)) {
+        const pasted = isTextShare(file);
+        const codeLang = previewTextLang(file);
+        const ext = pasted ? textShareExt(file) : fileExt(file);
+        const pillText = codeLang ? (pasted ? `.${ext}` : CODE_LANGS[codeLang].label) : null;
         const titleText = h('span', { text: textShareTitle(file) });
-        const title = h('div', { class: 'file-name file-name-code' }, titleText,
-            codeLang ? h('span', { class: 'lang-pill', text: `.${ext}` }) : null);
+        const title = h('div', { class: 'file-name file-name-code', title: pasted ? '' : file.name }, titleText,
+            pillText ? h('span', { class: 'lang-pill', text: pillText }) : null);
         const copyLabel = h('span', { text: t('copy') });
         const copyBtn = h('button', { class: 'btn btn-primary btn-sm', type: 'button' }, icon('fas fa-copy'), copyLabel);
         copyBtn.addEventListener('click', () => copyText(file));
-        const btn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, icon('fas fa-download'), h('span', { text: `.${ext}` }));
+        const btn = pasted
+            ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, icon('fas fa-download'), h('span', { text: `.${ext}` }))
+            : h('button', { class: 'icon-btn primary', type: 'button' }, icon('fas fa-download'));
         btn.addEventListener('click', () => downloadFile(file));
         if (S.originLocal) btn.classList.add('hidden');
         const textBox = h('pre', { class: 'text-preview hidden' });
@@ -1774,6 +1821,26 @@ function buildRow(file) {
     const btn = h('button', { class: 'icon-btn primary', type: 'button' }, icon('fas fa-download'));
     btn.addEventListener('click', () => downloadFile(file));
     if (S.originLocal) btn.classList.add('hidden');
+
+    if (isPreviewable(file)) {
+        const previewBox = h('div', { class: 'image-preview hidden' });
+        const row = h(
+            'div',
+            { class: 'file-row file-row-media' },
+            h(
+                'div',
+                { class: 'file-row-head' },
+                thumb,
+                h('div', { class: 'file-main' }, title, meta, h('div', { class: 'bar' }, fill)),
+                btn,
+            ),
+            previewBox,
+        );
+        file.ui = { row, thumb, title, meta, fill, btn, previewBox };
+        file.dirty = true;
+        return row;
+    }
+
     const row = h(
         'div',
         { class: 'file-row' },
@@ -1795,13 +1862,14 @@ function updateRow(file, index) {
     ui.row.classList.toggle('done', Boolean(file.blob));
     ui.btn.disabled = !file.blob;
 
-    const isText = isTextShare(file);
-    const dlLabel = isText ? t('downloadAs', { ext: textShareExt(file) }) : t('download');
+    const pastedText = isTextShare(file);
+    const hasTextPreview = Boolean(ui.textBox);
+    const dlLabel = pastedText ? t('downloadAs', { ext: textShareExt(file) }) : t('download');
     ui.btn.title = dlLabel;
     ui.btn.setAttribute('aria-label', dlLabel);
 
-    const sizeLabel = isText && file.text !== null
-        ? textMetrics(file.text)
+    const sizeLabel = hasTextPreview && file.text !== null
+        ? textMetrics(file.text, pastedText ? null : file.size)
         : formatBytes(file.size);
     let state;
     if (S.originLocal) state = sizeLabel;
@@ -1810,8 +1878,8 @@ function updateRow(file, index) {
     else state = `${formatBytes(file.size)} · ${t('waiting')}`;
     ui.meta.textContent = state;
 
-    if (isText) {
-        const codeLang = textShareLang(file);
+    if (hasTextPreview) {
+        const codeLang = previewTextLang(file);
         ui.titleText.textContent = textShareTitle(file);
         ui.copyBtn.disabled = !file.blob;
         ui.copyLabel.textContent = t('copy');
@@ -1837,11 +1905,19 @@ function updateRow(file, index) {
     }
 
     if (file.blob && isPreviewable(file) && !file.thumbUrl) {
-        file.thumbUrl = URL.createObjectURL(file.blob);
-        const img = h('img', { src: file.thumbUrl, alt: '' });
+        file.thumbUrl = file.blob._previewUrl || URL.createObjectURL(file.blob);
+        const img = h('img', { src: file.thumbUrl, alt: file.name, loading: 'lazy' });
         img.addEventListener('click', () => openLightbox(file));
-        img.addEventListener('error', () => ui.thumb.replaceChildren(icon(iconClass(file))));
-        ui.thumb.replaceChildren(img);
+        img.addEventListener('error', () => {
+            if (ui.previewBox) ui.previewBox.classList.add('hidden');
+            ui.thumb.replaceChildren(icon(iconClass(file)));
+        });
+        if (ui.previewBox) {
+            ui.previewBox.replaceChildren(img);
+            ui.previewBox.classList.remove('hidden');
+        } else {
+            ui.thumb.replaceChildren(img);
+        }
     }
 }
 
@@ -1904,15 +1980,30 @@ function renderPending() {
         ...files.map((file, i) => {
             const remove = h('button', { class: 'icon-btn remove', type: 'button', 'aria-label': 'Remove' }, icon('fas fa-xmark'));
             remove.addEventListener('click', () => {
+                if (file._previewUrl) URL.revokeObjectURL(file._previewUrl);
                 S.pending.splice(i, 1);
                 renderPending();
             });
-            if (isTextShare(file)) {
-                const raw = typeof file.textContent === 'string' ? file.textContent : '';
-                const codeLang = textShareLang(file);
-                const ext = textShareExt(file);
+            if (isPreviewableText(file)) {
+                const pasted = isTextShare(file);
+                const codeLang = previewTextLang(file);
+                const ext = pasted ? textShareExt(file) : fileExt(file);
+                const pillText = codeLang ? (pasted ? `.${ext}` : CODE_LANGS[codeLang].label) : null;
                 const textBox = h('pre', { class: 'text-preview' });
-                renderTextPreview(textBox, raw, codeLang);
+                const metaEl = h('div', { class: 'file-meta' });
+                if (typeof file.textContent === 'string') {
+                    renderTextPreview(textBox, file.textContent, codeLang);
+                    metaEl.textContent = textMetrics(file.textContent, file.size);
+                } else {
+                    textBox.classList.add('hidden');
+                    metaEl.textContent = formatBytes(file.size);
+                    file.text().then((text) => {
+                        file.textContent = text;
+                        renderTextPreview(textBox, text, codeLang);
+                        textBox.classList.remove('hidden');
+                        metaEl.textContent = textMetrics(text, file.size);
+                    }).catch(() => {});
+                }
                 return h(
                     'div',
                     { class: 'file-row file-row-text' },
@@ -1921,13 +2012,34 @@ function renderPending() {
                         { class: 'file-row-head' },
                         h('div', { class: 'file-thumb' }, icon(iconClass(file))),
                         h('div', { class: 'file-main' },
-                            h('div', { class: 'file-name file-name-code' },
+                            h('div', { class: 'file-name file-name-code', title: pasted ? '' : file.name },
                                 h('span', { text: textShareTitle(file) }),
-                                codeLang ? h('span', { class: 'lang-pill', text: `.${ext}` }) : null),
-                            h('div', { class: 'file-meta', text: textMetrics(raw, file.size) })),
+                                pillText ? h('span', { class: 'lang-pill', text: pillText }) : null),
+                            metaEl),
                         remove,
                     ),
                     textBox,
+                );
+            }
+            if (isPreviewable(file)) {
+                if (!file._previewUrl) file._previewUrl = URL.createObjectURL(file);
+                const img = h('img', { src: file._previewUrl, alt: file.name, loading: 'lazy' });
+                img.addEventListener('click', () => openLightbox({ thumbUrl: file._previewUrl, name: file.name }));
+                const previewBox = h('div', { class: 'image-preview pending-preview' }, img);
+                img.addEventListener('error', () => previewBox.classList.add('hidden'));
+                return h(
+                    'div',
+                    { class: 'file-row file-row-media' },
+                    h(
+                        'div',
+                        { class: 'file-row-head' },
+                        h('div', { class: 'file-thumb' }, icon(iconClass(file))),
+                        h('div', { class: 'file-main' },
+                            h('div', { class: 'file-name', title: file.name, text: file.name }),
+                            h('div', { class: 'file-meta', text: formatBytes(file.size) })),
+                        remove,
+                    ),
+                    previewBox,
                 );
             }
             return h(
@@ -2162,6 +2274,9 @@ function bindEvents() {
         fileInput.value = '';
     });
     el.clearBtn.addEventListener('click', () => {
+        for (const f of S.pending) {
+            if (f._previewUrl) URL.revokeObjectURL(f._previewUrl);
+        }
         S.pending = [];
         renderPending();
     });
