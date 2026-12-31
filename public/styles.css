@@ -494,6 +494,43 @@ body {
     display: none;
 }
 
+.file-row-text {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+}
+
+.file-row-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+}
+
+.file-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.text-preview {
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.9rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 240px;
+    overflow: auto;
+    user-select: text;
+}
+
 /* Option toggle (switch) */
 .option {
     display: flex;
